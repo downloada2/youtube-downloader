@@ -1,0 +1,43 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python packages
+        run: pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs
+      - name: Stage build folder (same layout as the local build)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build_win/ffmpeg | Out-Null
+          Copy-Item yt_downloader.py build_win/
+          Copy-Item -Recurse ui build_win/ui
+          Copy-Item "windows/YouTube Downloader.spec", windows/ytdl.iss, windows/app_icon.ico build_win/
+          $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          Copy-Item $ff build_win/ffmpeg/ffmpeg.exe
+      - name: PyInstaller
+        working-directory: build_win
+        run: pyinstaller --noconfirm "YouTube Downloader.spec"
+      - name: Smoke test (ffmpeg runs inside the frozen app)
+        working-directory: build_win
+        run: '& "dist/YouTube Downloader/YouTube Downloader.exe" --selftest-ffmpeg; if ($LASTEXITCODE) { exit 1 }'
+        shell: pwsh
+      - name: Inno Setup installer
+        working-directory: build_win
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" ytdl.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTube-Downloader-Setup-Windows
+          path: build_win/installer_output/*.exe

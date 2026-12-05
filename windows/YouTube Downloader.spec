@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all
 datas = [('app_icon.ico', '.'), ('ui', 'ui'), ('ffmpeg/ffmpeg.exe', 'ffmpeg')]
 binaries = []
 hiddenimports = ['clr', 'webview.platforms.winforms', 'webview.platforms.edgechromium']
-for pkg in ('webview', 'yt_dlp', 'clr_loader', 'pythonnet'):
+for pkg in ('webview', 'yt_dlp', 'clr_loader', 'pythonnet', 'certifi', 'curl_cffi', 'mutagen', 'yt_dlp_ejs'):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hiddenimports += h
 

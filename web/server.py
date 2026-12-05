@@ -2,7 +2,7 @@
 
 Each browser gets a private session (random id kept in localStorage). A download runs on the server with
 yt-dlp + ffmpeg into a per-session temp folder; the finished file is handed to the browser as a normal
-download and deleted after a while. Only YouTube links, no playlists, one job per visitor.
+download and deleted after a while. Only links from yt_downloader.SITES, no playlists, one job per visitor.
 
     pip install yt-dlp imageio-ffmpeg        # (or ffmpeg from the OS)
     python web/server.py [--host 127.0.0.1] [--port 8080]
@@ -68,6 +68,7 @@ class WebApi(core.Api):
         self._history = []
         self._exit_ok = False
         self._update = {}
+        self._upd_state = {}
         self._init_jobs()
         self.sid = sid
         self.dir = WORK / sid
@@ -76,6 +77,9 @@ class WebApi(core.Api):
 
     def _save(self):
         pass
+
+    def _notify_ok(self):
+        return False  # never pop notifications on the server
 
     # --- file handles for the browser
     def _url(self, path):
@@ -142,8 +146,7 @@ def running_count():
 
 
 def is_youtube(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+    return core.supported(url)  # YouTube, VK, Rutube, TikTok, SoundCloud… (list in yt_downloader.SITES)
 
 
 class H(BaseHTTPRequestHandler):
@@ -221,11 +224,24 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "bad_json"}, 400)
         s, name = session(sid), m.group(1)
         if name in ("get_state", "set_theme", "set_mode", "set_lang", "set_subs", "check_update", "cancel", "poll",
-                    "clear_history", "clear_queue"):
+                    "clear_history", "clear_queue", "set_opt"):
             return self._json(getattr(s, name)(*args))
+        if name == "search":
+            if not self._search_ok():
+                return self._json({"error": "rate"})
+            return self._json(s.search(str((args or [""])[0])[:200], 10))
         if name == "start":
             return self._json(self._start(s, args))
         self._json({"error": "unknown"}, 404)
+
+    def _search_ok(self):
+        now, ip = time.time(), self._client_ip()
+        with SLOCK:
+            hits = [t for t in IP_SEARCH.get(ip, []) if now - t < 60]
+            if len(hits) >= 10:
+                return False
+            IP_SEARCH[ip] = hits + [now]
+        return True
 
     def _start(self, s, args):
         url, mode, quality, _pl, _dir, extra = (list(args) + ["", "audio", "", False, "", {}])[:6]
@@ -236,7 +252,10 @@ class H(BaseHTTPRequestHandler):
         allowed = core.VIDEO_Q if mode == "video" else core.AUDIO_Q
         quality = quality if quality in allowed else allowed[0]
         extra = extra if isinstance(extra, dict) else {}
-        extra = {"subs": bool(extra.get("subs")), "start": str(extra.get("start", ""))[:12], "end": str(extra.get("end", ""))[:12]}
+        extra = {"subs": bool(extra.get("subs")), "start": str(extra.get("start", ""))[:12], "end": str(extra.get("end", ""))[:12],
+                 "fmt": extra.get("fmt") if extra.get("fmt") in core.AUDIO_FMT else "mp3", "norm": bool(extra.get("norm")),
+                 "chapters": bool(extra.get("chapters")), "sponsor": bool(extra.get("sponsor")),
+                 "name": extra.get("name") if extra.get("name") in core.NAME_TPL else "title"}
         try:
             core.parse_time(extra["start"]); core.parse_time(extra["end"])
         except ValueError:
@@ -257,6 +276,7 @@ class H(BaseHTTPRequestHandler):
 
 
 IP_STARTS = {}
+IP_SEARCH = {}
 
 
 def main():

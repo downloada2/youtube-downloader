@@ -9,8 +9,8 @@ chrome.runtime.sendMessage({ type: "ping" }, (r) => {
 document.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab && tab.url || "";
-  if (!/^https:\/\/(www\.|m\.)?youtube\.com\/|^https:\/\/youtu\.be\//.test(url)) {
-    st.textContent = "Откройте страницу видео на YouTube"; st.className = "bad"; return;
+  if (!ytdlSupported(url)) {
+    st.textContent = "Откройте страницу видео: YouTube, VK, Rutube, TikTok…"; st.className = "bad"; return;
   }
   chrome.runtime.sendMessage({ type: "download", url, mode: b.dataset.m }, (r) => {
     if (!r || r.error === "offline") { st.textContent = "Программа не запущена"; st.className = "bad"; }

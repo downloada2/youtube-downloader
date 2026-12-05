@@ -1,4 +1,4 @@
-// Плавающая панель «MP3 / MP4» на страницах видео YouTube (Shadow DOM, чтобы стили сайта не мешали).
+// Плавающая панель «MP3 / MP4» на страницах видео YouTube, VK и Rutube (Shadow DOM, чтобы стили сайта не мешали).
 (() => {
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;display:none";
@@ -35,8 +35,15 @@
     });
   }));
 
-  const isVideo = () => /^\/(watch|shorts\/)/.test(location.pathname);
+  // Где показывать панель: страницы отдельных видео на YouTube, VK и Rutube.
+  const isVideo = () => {
+    const h = location.hostname, p = location.pathname, q = location.search;
+    if (/youtube\.com$/.test(h)) return /^\/(watch|shorts\/)/.test(p);
+    if (/(^|\.)(vk\.com|vk\.ru|vkvideo\.ru)$/.test(h)) return /^\/(video|clip)-?\d+_\d+/.test(p) || /[?&]z=(video|clip)-?\d+_\d+/.test(q);
+    if (/rutube\.ru$/.test(h)) return /^\/(video|shorts)\/[0-9a-f]{20,}/.test(p);
+    return false;
+  };
   const sync = () => { host.style.display = isVideo() ? "block" : "none"; };
   sync();
-  setInterval(sync, 800); // YouTube — SPA, адрес меняется без перезагрузки
+  setInterval(sync, 800); // YouTube и VK — SPA, адрес меняется без перезагрузки
 })();

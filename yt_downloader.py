@@ -80,11 +80,73 @@ ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 IS_WIN = platform.system() == "Windows"
 IS_MAC = platform.system() == "Darwin"
 TITLE = "YouTube Downloader"
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 REPO = "downloada2/youtube-downloader"
 AUDIO_Q = ["320 kbps", "192 kbps", "128 kbps"]
 VIDEO_Q = ["best", "1080p", "720p", "480p", "360p"]
+AUDIO_FMT = ["mp3", "m4a", "opus", "flac"]
+OPT_DEFAULTS = {"fmt": "mp3", "norm": False, "chapters": False, "sponsor": False, "name": "title", "rate": "0",
+                "notify": True, "clip": True}
+NAME_TPL = {"title": "%(title).150s", "artist": "%(uploader).60s - %(title).120s", "date": "%(upload_date>%Y-%m-%d)s %(title).140s"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Sites the extension bridge / web version accept (the desktop app itself takes any link yt-dlp knows).
+SITES = ("youtube.com", "youtu.be", "vk.com", "vk.ru", "vkvideo.ru", "rutube.ru", "ok.ru", "dzen.ru", "vimeo.com",
+         "tiktok.com", "soundcloud.com", "dailymotion.com", "twitch.tv", "x.com", "twitter.com", "instagram.com",
+         "facebook.com", "fb.watch", "bandcamp.com", "reddit.com", "bilibili.com", "music.yandex.ru", "pinterest.com")
+
+
+def supported(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return u.scheme in ("http", "https") and any(host == s or host.endswith("." + s) for s in SITES)
+
+
+def notify(title: str, text: str):
+    """Native 'download finished' notification (best effort, no extra packages)."""
+    try:
+        if IS_MAC:
+            esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
+            subprocess.Popen(["osascript", "-e", f'display notification "{esc(text)}" with title "{esc(title)}"'])
+        elif IS_WIN:
+            x = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "''")  # noqa: E731
+            ps = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
+                  "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null;"
+                  "$d = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+                  f"$d.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>{x(title)}</text><text>{x(text)}</text></binding></visual></toast>');"
+                  "$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
+                  "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show("
+                  "(New-Object Windows.UI.Notifications.ToastNotification $d))")
+            subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                             creationflags=0x08000000)  # CREATE_NO_WINDOW
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _ffmpeg_duration(self, filepath, fatal=True):
+    """ffprobe-free duration (we ship only ffmpeg): parse 'Duration: hh:mm:ss.xx' from `ffmpeg -i`."""
+    try:
+        exe = self.executable or "ffmpeg"
+        r = subprocess.run([exe, "-hide_banner", "-i", str(filepath)], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", creationflags=0x08000000 if IS_WIN else 0)
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+        if m:
+            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    except Exception:  # noqa: BLE001
+        pass
+    if fatal:
+        raise yt_dlp.utils.PostProcessingError("Unable to determine video duration")
+    return None
+
+
+try:  # SponsorBlock cutting (ModifyChapters) asks ffprobe for the duration
+    from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor as _FPP
+    _FPP._get_real_video_duration = _ffmpeg_duration
+except Exception:  # noqa: BLE001
+    pass
 
 
 def ffmpeg_location() -> str:
@@ -133,8 +195,9 @@ def fetch_subs(url, outdir: Path) -> int:
 
 def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, extra=None) -> dict:
     extra = extra or {}
+    name = NAME_TPL.get(extra.get("name"), NAME_TPL["title"])
     o = {
-        "outtmpl": str(outdir / "%(title).150s.%(ext)s"),
+        "outtmpl": str(outdir / f"{name}.%(ext)s"),
         "noplaylist": not playlist,
         "quiet": True,
         "no_warnings": True,
@@ -143,17 +206,35 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
         "windowsfilenames": True,
         "ffmpeg_location": ffmpeg_location(),
         "writethumbnail": True,
+        "retries": 15, "fragment_retries": 15, "extractor_retries": 3, "file_access_retries": 5,
+        "continuedl": True, "socket_timeout": 30,
     }
-    pps = [{"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"}]
+    try:
+        rl = int(extra.get("rate") or 0)  # MB/s, 0 = unlimited
+    except (TypeError, ValueError):
+        rl = 0
+    if rl > 0:
+        o["ratelimit"] = rl * 1024 * 1024
+    pps = []
+    if extra.get("sponsor"):
+        # SponsorBlock (YouTube only, other sites just skip it): cut sponsor/intro/self-promo segments.
+        cats = ["sponsor", "selfpromo", "interaction", "intro", "outro", "music_offtopic"]
+        pps.append({"key": "SponsorBlock", "categories": cats, "when": "after_filter"})
+        pps.append({"key": "ModifyChapters", "remove_sponsor_segments": cats, "force_keyframes": False})
+    pps.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"})
     if video:
         h = quality.rstrip("p")
         cap = f"[height<={h}]" if h.isdigit() else ""
         o["format"] = f"bv*{cap}[ext=mp4]+ba[ext=m4a]/bv*{cap}+ba/b{cap}/b"
         o["merge_output_format"] = "mp4"
     else:
-        o["format"] = "bestaudio/best"
-        pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
-                    "preferredquality": quality.split()[0]})
+        fmt = extra.get("fmt") if extra.get("fmt") in AUDIO_FMT else "mp3"
+        o["format"] = "bestaudio[ext=m4a]/bestaudio/best" if fmt == "m4a" else "bestaudio/best"
+        pps.append({"key": "FFmpegExtractAudio", "preferredcodec": fmt,
+                    "preferredquality": "0" if fmt == "flac" else quality.split()[0]})
+        if extra.get("norm"):
+            # EBU R128 loudness so tracks from different videos play at the same volume.
+            o["postprocessor_args"] = {"extractaudio": ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000"]}
     # "Artist - Song" titles -> proper artist/title tags; otherwise the channel name is the artist.
     pps.append({"key": "MetadataParser", "when": "post_process",
                 "actions": [(MetadataParserPP.interpretter, "title",
@@ -165,6 +246,12 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
         o["download_ranges"] = yt_dlp.utils.download_range_func(None, [(a or 0, b if b is not None else float("inf"))])
         o["force_keyframes_at_cuts"] = True
         o["outtmpl"] = str(outdir / "%(title).140s (%(section_start)d-%(section_end)d).%(ext)s")
+    elif extra.get("chapters"):
+        # Album/mix with chapters -> one file per chapter in a folder named after the video
+        # (the whole file is kept as well, the split runs after tags + cover are embedded).
+        pps.append({"key": "FFmpegSplitChapters", "force_keyframes": False})
+        o["outtmpl"] = {"default": o["outtmpl"],
+                        "chapter": str(outdir / "%(title).100s" / "%(section_number)02d - %(section_title).120s.%(ext)s")}
     o["postprocessors"] = pps
     return o
 
@@ -196,6 +283,25 @@ def _clipboard_text() -> str:
         u32.CloseClipboard()
 
 
+def _tag_chapter(path, title, n, total, album):
+    """A split chapter inherits the whole video's tags: give it its own title, track number and album."""
+    try:
+        import mutagen
+        m = mutagen.File(path, easy=True)
+        if m is None:
+            return
+        if m.tags is None:
+            m.add_tags()
+        if title:
+            m["title"] = title
+        m["tracknumber"] = f"{n}/{total}"
+        if album:
+            m["album"] = album
+        m.save()
+    except Exception:  # noqa: BLE001 - tags are a nicety
+        pass
+
+
 def _entries(info):
     """Yield (title, filepath) for a finished single video or playlist."""
     if not info:
@@ -223,6 +329,7 @@ class Api:
         self._exit_ok = False
         self._init_jobs()
         self._update = None
+        self._upd_state = {}
 
     def _init_jobs(self):
         self._job = {"state": "idle"}
@@ -251,8 +358,35 @@ class Api:
             "history": [h for h in self._history if Path(h["path"]).exists()],
             "version": VERSION, "platform": "mac" if IS_MAC else "win", "lang": self._cfg.get("lang", ""),
             "subs": bool(self._cfg.get("subs")), "engine": yt_dlp.version.__version__,
-            "audio_q": AUDIO_Q, "video_q": VIDEO_Q,
+            "audio_q": AUDIO_Q, "video_q": VIDEO_Q, "audio_fmt": AUDIO_FMT,
+            "opts": {k: self._cfg.get("opt_" + k, d) for k, d in OPT_DEFAULTS.items()},
         }
+
+    def set_opt(self, key, value):
+        if key in OPT_DEFAULTS:
+            d = OPT_DEFAULTS[key]
+            self._cfg["opt_" + key] = bool(value) if isinstance(d, bool) else str(value)[:20]
+            self._save()
+
+    def search(self, query, n=12):
+        """Search YouTube by words -> [{id, url, title, channel, duration}] (flat, no download)."""
+        q = str(query or "").strip()[:200]
+        if not q:
+            return []
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": "in_playlist",
+                                   "skip_download": True}) as y:
+                info = y.extract_info(f"ytsearch{int(n)}:{q}", download=False)
+        except Exception as ex:  # noqa: BLE001
+            return {"error": ANSI.sub("", str(ex)).replace("ERROR: ", "")[:200]}
+        out = []
+        for e in (info or {}).get("entries") or []:
+            if not e or not e.get("id"):
+                continue
+            out.append({"id": e["id"], "url": f"https://www.youtube.com/watch?v={e['id']}",
+                        "title": e.get("title") or "", "channel": e.get("channel") or e.get("uploader") or "",
+                        "duration": e.get("duration") or 0})
+        return out
 
     def set_theme(self, theme):
         self._cfg["theme"] = "classic" if theme == "classic" else "night"
@@ -278,10 +412,52 @@ class Api:
             rel = _gh_json(f"https://api.github.com/repos/{REPO}/releases/latest")
             tag = (rel.get("tag_name") or "").lstrip("v")
             if _vtuple(tag) > _vtuple(VERSION):
-                self._update = {"version": tag, "url": rel.get("html_url") or f"https://github.com/{REPO}/releases/latest"}
+                want = "Setup-Windows.exe" if IS_WIN else ("AppleSilicon.dmg" if platform.machine() == "arm64" else "Intel.dmg")
+                asset = next((a for a in rel.get("assets", []) if a.get("name", "").endswith(want)), None)
+                self._update = {"version": tag, "url": rel.get("html_url") or f"https://github.com/{REPO}/releases/latest",
+                                "asset": asset.get("browser_download_url") if asset else "",
+                                "size": asset.get("size", 0) if asset else 0}
         except Exception:  # noqa: BLE001 - offline, rate limit: just skip
             pass
         update_engine()
+
+    def install_update(self):
+        """Download the new installer and start it (one click). Progress via poll()['upd']."""
+        u = self._update or {}
+        if not u.get("asset") or self._upd_state.get("state") == "running":
+            return {"ok": False}
+        threading.Thread(target=self._dl_update, args=(u,), daemon=True).start()
+        return {"ok": True}
+
+    def _dl_update(self, u):
+        import urllib.request
+        self._upd_state = {"state": "running", "pct": 0}
+        try:
+            dst = Path(os.environ.get("TEMP", "/tmp")) / u["asset"].rsplit("/", 1)[-1]
+            with urllib.request.urlopen(u["asset"], timeout=60) as r, open(dst, "wb") as f:
+                total, got = int(r.headers.get("Content-Length") or u.get("size") or 0), 0
+                while True:
+                    b = r.read(1 << 18)
+                    if not b:
+                        break
+                    f.write(b)
+                    got += len(b)
+                    if total:
+                        self._upd_state["pct"] = got / total
+            if total and got < total:
+                raise OSError("incomplete download")
+            if IS_WIN:
+                # Inno Setup closes this app itself; /SILENT shows only the progress window.
+                subprocess.Popen([str(dst), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+            else:
+                subprocess.Popen(["open", str(dst)])
+            self._upd_state = {"state": "done"}
+            if IS_WIN:
+                time.sleep(1.5)
+                self._exit_ok = True
+                self._window.destroy()
+        except Exception as ex:  # noqa: BLE001
+            self._upd_state = {"state": "error", "error": str(ex)[:200]}
 
     def open_url(self, url):
         if str(url).startswith("https://github.com/"):
@@ -370,7 +546,7 @@ class Api:
         with self._lock:
             ev, self._events = self._events, []
             q = [{"url": i["url"], "mode": "video" if i["video"] else "audio"} for i in self._queue]
-            return {"job": dict(self._job), "queue": q, "events": ev}
+            return {"job": dict(self._job), "queue": q, "events": ev, "upd": dict(self._upd_state)}
 
     def _set(self, **kw):
         self._job.update(kw)
@@ -389,6 +565,12 @@ class Api:
             ev = self._work(it["url"], it["out"], it["video"], it["quality"], it["playlist"], it["extra"])
             with self._lock:
                 self._events.append(ev)
+                last = not self._queue
+            if ev.get("state") == "done" and last and self._notify_ok():
+                notify("YouTube Downloader", ev.get("title") or "Готово")
+
+    def _notify_ok(self):
+        return bool(self._cfg.get("opt_notify", True))
 
     def _work(self, url, outdir, video, quality, playlist, extra=None):
         def hook(d):
@@ -409,6 +591,13 @@ class Api:
             with yt_dlp.YoutubeDL(build_opts(video, quality, outdir, playlist, hook, extra)) as y:
                 info = y.extract_info(url, download=True)
             got = [(t, p) for t, p in _entries(info) if p]
+            parts = []
+            if (extra or {}).get("chapters"):
+                for e in (info.get("entries") or [info]):
+                    chs = [c for c in (e or {}).get("chapters") or [] if c.get("filepath")]
+                    for n, c in enumerate(chs, 1):
+                        parts.append(c["filepath"])
+                        _tag_chapter(c["filepath"], c.get("title") or "", n, len(chs), (e or {}).get("title") or "")
             subs = None
             if (extra or {}).get("subs") and not playlist:
                 self._set(stage="subs")
@@ -417,7 +606,12 @@ class Api:
                 self._history.insert(0, {"title": t or Path(p).stem, "path": p, "mode": mode,
                                          "size": Path(p).stat().st_size if Path(p).exists() else 0, "ts": int(time.time())})
             self._save()
-            return {"state": "done", "count": len(got), "title": got[0][0] if got else "",
+            for cp in parts:
+                if Path(cp).exists():
+                    self._history.insert(0, {"title": Path(cp).stem, "path": cp, "mode": mode,
+                                             "size": Path(cp).stat().st_size, "ts": int(time.time())})
+            self._save()
+            return {"state": "done", "count": len(got), "parts": len(parts), "title": got[0][0] if got else "",
                     "path": got[0][1] if got else str(outdir), "mode": mode, "subs": subs, "history": self.history()}
         except yt_dlp.utils.DownloadCancelled:
             return {"state": "cancelled"}
@@ -517,7 +711,7 @@ def start_bridge(api):
                 return self._send(400, {"ok": False, "error": "bad_json"})
             url = str(data.get("url", ""))
             host = (urlparse(url).hostname or "").lower()
-            if not (host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")):
+            if not supported(url):
                 return self._send(400, {"ok": False, "error": "bad_url"})
             mode = "video" if data.get("mode") == "video" else "audio"
             try:

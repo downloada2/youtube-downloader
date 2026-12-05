@@ -220,7 +220,27 @@ body.busy .glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
 #queueList { display: flex; flex-direction: column; gap: 6px; max-height: 132px; overflow-y: auto; }
 .qi { font-size: 12.5px; color: var(--text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qi span { display: inline-block; font-weight: 800; font-size: 11px; padding: 1px 7px; margin-right: 8px; border-radius: 7px; background: var(--over-2); color: var(--text-hi); }
-body.web #dirRow, body.web #btnOpenDir, body.web #plRow { display: none; }
+body.web #dirRow, body.web #btnOpenDir, body.web #plRow, body.web .desk { display: none; }
+/* ---------- 3.2: search, clipboard, advanced ---------- */
+.clip { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(var(--glow),.18), rgba(255,77,157,.08)); box-shadow: inset 0 0 0 1px var(--over-2); font-size: 12.5px; animation: pageIn .3s ease; }
+.clip[hidden] { display: none; }
+.clip span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-mid); }
+.clip span b { color: var(--text-hi); }
+.results { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.results[hidden] { display: none; }
+.res { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 16px; background: var(--over-1); }
+.res img { width: 96px; height: 54px; border-radius: 10px; object-fit: cover; flex: none; background: var(--over-2); }
+.res .rt { flex: 1; min-width: 0; }
+.res .rt b { display: block; font-weight: 800; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.res .rt small { color: var(--text-low); font-size: 12px; }
+.res .btn-sm { height: 32px; padding: 0 11px; font-size: 12px; }
+details.adv summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; font: 700 11.5px "Manrope"; letter-spacing: .08em; text-transform: uppercase; color: var(--text-low); }
+details.adv summary::-webkit-details-marker { display: none; }
+details.adv summary::after { content: "›"; font-size: 18px; transform: rotate(90deg); transition: transform .2s; }
+details.adv[open] summary::after { transform: rotate(-90deg); }
+details.adv .advbody { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+body.m-video .aonly { display: none !important; }
+.seg.small .opt { padding: 8px 12px; font-size: 12.5px; }
 </style>
 </head>
 <body class="m-audio">
@@ -258,11 +278,13 @@ body.web #dirRow, body.web #btnOpenDir, body.web #plRow { display: none; }
           </div>
         </div>
         <div class="yt">
-          <input class="field" id="url" placeholder="https://youtu.be/…" spellcheck="false" autocomplete="off">
+          <input class="field" id="url" spellcheck="false" autocomplete="off">
           <button class="btn btn-glass" id="btnPaste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M16 5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg><span data-t="paste"></span></button>
         </div>
         <div class="hint" id="hint"></div>
+        <div class="clip" id="clipBar" hidden><span id="clipText"></span><button class="btn btn-brand btn-sm" id="clipGo" data-t="download"></button><button class="icon-btn" id="clipNo">✕</button></div>
       </div>
+      <div class="glass results" id="results" hidden></div>
 
       <div class="modes">
         <button class="glass mode on" data-mode="audio" style="--c: var(--violet)"><span class="orb gem" style="--c: var(--violet)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5.5l11-2V16"/><circle cx="6" cy="18" r="3" fill="#fff"/><circle cx="17" cy="16" r="3" fill="#fff"/></svg></span><span><b data-t="audio"></b><small data-t="audioSub"></small></span></button>
@@ -277,6 +299,16 @@ body.web #dirRow, body.web #btnOpenDir, body.web #plRow { display: none; }
           <div class="row trim"><input class="field" id="tStart" placeholder="0:00" spellcheck="false"><span>—</span><input class="field" id="tEnd" spellcheck="false"><small data-t="trimHint"></small></div></div>
         <div class="switch-row" id="subsRow"><span><span data-t="subs"></span><small data-t="subsHint"></small></span><span class="switch" id="subsSwitch"></span></div>
         <div class="switch-row" id="plRow"><span data-t="playlist"></span><span class="switch" id="plSwitch"></span></div>
+        <details class="adv"><summary data-t="more"></summary><div class="advbody">
+          <div class="aonly"><div class="lbl" data-t="format"></div><div class="seg small" id="fmtSeg"></div></div>
+          <div class="switch-row aonly" data-opt="norm"><span><span data-t="norm"></span><small data-t="normHint"></small></span><span class="switch"></span></div>
+          <div class="switch-row" data-opt="chapters"><span><span data-t="chapters"></span><small data-t="chaptersHint"></small></span><span class="switch"></span></div>
+          <div class="switch-row" data-opt="sponsor"><span><span data-t="sponsor"></span><small data-t="sponsorHint"></small></span><span class="switch"></span></div>
+          <div class="switch-row desk" data-opt="notify"><span><span data-t="notify"></span><small data-t="notifyHint"></small></span><span class="switch"></span></div>
+          <div class="switch-row desk" data-opt="clip"><span><span data-t="clipOpt"></span><small data-t="clipHint"></small></span><span class="switch"></span></div>
+          <div><div class="lbl" data-t="naming"></div><div class="seg small" id="nameSeg"></div></div>
+          <div class="desk"><div class="lbl" data-t="speed"></div><div class="seg small" id="rateSeg"></div></div>
+        </div></details>
       </div>
 
       </div>
@@ -312,18 +344,28 @@ const L = {
     trimHint: "мин:сек, пусто — целиком", trimEnd: "конец", subs: "Субтитры .srt", subsHint: "русские / английские, если есть",
     playlist: "Скачать весь плейлист", recent: "Недавно скачано", openDir: "Открыть папку", openFinder: "Открыть в Finder",
     clearList: "Очистить список", open: "Открыть", showDir: "Показать в папке", download: "Скачать",
-    titleA: "Скачайте звук с YouTube", titleV: "Скачайте видео с YouTube",
-    subA: "Вставьте одну или несколько ссылок — получите MP3 с обложкой и тегами.",
-    subV: "Вставьте одну или несколько ссылок — получите MP4 с изображением и звуком.",
+    titleA: "Скачайте звук с YouTube, VK и других сайтов", titleV: "Скачайте видео с YouTube, VK и других сайтов",
+    subA: "Вставьте ссылки (YouTube, VK, Rutube, TikTok, SoundCloud…) или напишите название песни.",
+    subV: "Вставьте ссылки (YouTube, VK, Rutube, TikTok, Vimeo…) или напишите, что найти.",
+    ph: "Ссылка или поиск: исполнитель и песня", search: "Найти", searching: "Ищу на YouTube…", noRes: "Ничего не нашлось",
+    clipFound: "В буфере ссылка:", more: "Дополнительно", format: "Формат аудио",
+    norm: "Выровнять громкость", normHint: "все треки звучат одинаково громко",
+    chapters: "Разбить по главам", chaptersHint: "альбом или микс — каждый трек отдельным файлом",
+    sponsor: "Вырезать рекламные вставки", sponsorHint: "SponsorBlock, только YouTube",
+    notify: "Уведомление о готовности", notifyHint: "когда скачалось всё из очереди",
+    clipOpt: "Следить за буфером обмена", clipHint: "предлагать скачать скопированную ссылку",
+    naming: "Имя файла", nTitle: "Название", nArtist: "Канал - Название", nDate: "Дата Название",
+    speed: "Ограничение скорости", unlimited: "Без ограничений", mbs: n => `${n} МБ/с`,
+    updating: p => `Загрузка обновления ${p}%`, updErr: "Не удалось скачать обновление", parts: n => ` · треков: ${n}`,
     goA: "Скачать MP3", goV: "Скачать MP4", addA: "В очередь: MP3", addV: "В очередь: MP4",
     best: "Лучшее", empty: "Пока пусто", emptySub: "Скачанные файлы появятся здесь — откройте их в один клик.",
-    connect: "Подключение к YouTube…", convert: "Обработка (ffmpeg)…", subsStage: "Субтитры…", dl: "Скачивание…",
+    connect: "Подключение…", convert: "Обработка (ffmpeg)…", subsStage: "Субтитры…", dl: "Скачивание…",
     loading: "Загрузка", cancel: "Отменить", done: "Готово", files: n => `${n} файлов сохранено`, saved: "Файл сохранён",
     fail: "Не получилось", cancelled: "Отменено", show: "Показать", badUrl: "Вставьте ссылку на видео, она начинается с http…",
     badTime: "Время пишите как 1:20 или 75", queue: n => `В очереди: ${n}`, clearQueue: "Очистить", added: n => `Добавлено в очередь: ${n}`,
     subsGot: n => n ? ` · субтитры: ${n}` : " · субтитров нет", mb: "МБ", gb: "ГБ",
     exitQ: "Выйти из программы?", exitBusy: "Идёт загрузка — она будет прервана.", exitIdle: "Окно закроется.", stay: "Остаться", exit: "Выйти",
-    update: v => `Доступна версия ${v}`, only_youtube: "Принимаются только ссылки на YouTube", rate: "Слишком много загрузок за час, попробуйте позже",
+    update: v => `Доступна версия ${v}`, only_youtube: "Этот сайт не поддерживается", rate: "Слишком много загрузок за час, попробуйте позже",
     server_busy: "Сервер занят, попробуйте через минуту", queue_full: "Очередь заполнена", bad_url: "Неверная ссылка",
   },
   en: {
@@ -333,23 +375,34 @@ const L = {
     trimHint: "min:sec, empty = whole", trimEnd: "end", subs: "Subtitles .srt", subsHint: "Russian / English when available",
     playlist: "Download the whole playlist", recent: "Recent downloads", openDir: "Open folder", openFinder: "Show in Finder",
     clearList: "Clear list", open: "Open", showDir: "Show in folder", download: "Download",
-    titleA: "Download audio from YouTube", titleV: "Download video from YouTube",
-    subA: "Paste one or more links and get MP3 files with cover art and tags.",
-    subV: "Paste one or more links and get MP4 files with picture and sound.",
+    titleA: "Download audio from YouTube, VK and more", titleV: "Download video from YouTube, VK and more",
+    subA: "Paste links (YouTube, VK, TikTok, SoundCloud…) or type a song name to search.",
+    subV: "Paste links (YouTube, VK, TikTok, Vimeo…) or type what to search for.",
+    ph: "Link or search: artist and song", search: "Search", searching: "Searching YouTube…", noRes: "Nothing found",
+    clipFound: "Link in clipboard:", more: "More options", format: "Audio format",
+    norm: "Normalize loudness", normHint: "all tracks play equally loud",
+    chapters: "Split by chapters", chaptersHint: "album or mix — every track as its own file",
+    sponsor: "Cut sponsor segments", sponsorHint: "SponsorBlock, YouTube only",
+    notify: "Notify when done", notifyHint: "when the whole queue has finished",
+    clipOpt: "Watch the clipboard", clipHint: "offer to download a copied link",
+    naming: "File name", nTitle: "Title", nArtist: "Channel - Title", nDate: "Date Title",
+    speed: "Speed limit", unlimited: "Unlimited", mbs: n => `${n} MB/s`,
+    updating: p => `Downloading update ${p}%`, updErr: "Could not download the update", parts: n => ` · tracks: ${n}`,
     goA: "Download MP3", goV: "Download MP4", addA: "Queue MP3", addV: "Queue MP4",
     best: "Best", empty: "Nothing yet", emptySub: "Your downloads will show up here — open them in one click.",
-    connect: "Connecting to YouTube…", convert: "Processing (ffmpeg)…", subsStage: "Subtitles…", dl: "Downloading…",
+    connect: "Connecting…", convert: "Processing (ffmpeg)…", subsStage: "Subtitles…", dl: "Downloading…",
     loading: "Loading", cancel: "Cancel", done: "Done", files: n => `${n} files saved`, saved: "File saved",
     fail: "Something went wrong", cancelled: "Cancelled", show: "Show", badUrl: "Paste a video link, it starts with http…",
     badTime: "Write times like 1:20 or 75", queue: n => `In queue: ${n}`, clearQueue: "Clear", added: n => `Added to queue: ${n}`,
     subsGot: n => n ? ` · subtitles: ${n}` : " · no subtitles", mb: "MB", gb: "GB",
     exitQ: "Quit the app?", exitBusy: "A download is running — it will be stopped.", exitIdle: "The window will close.", stay: "Stay", exit: "Quit",
-    update: v => `Version ${v} is available`, only_youtube: "Only YouTube links are accepted", rate: "Too many downloads this hour, try later",
+    update: v => `Version ${v} is available`, only_youtube: "This site is not supported", rate: "Too many downloads this hour, try later",
     server_busy: "The server is busy, try again in a minute", queue_full: "The queue is full", bad_url: "Invalid link",
   },
 };
 const S = { mode: "audio", quality: { audio: "320 kbps", video: "best" }, playlist: false, subs: false, dirs: {}, lists: {},
-  running: false, theme: "night", lang: "ru", platform: "win", queue: 0 };
+  running: false, theme: "night", lang: "ru", platform: "win", queue: 0,
+  opts: { fmt: "mp3", norm: false, chapters: false, sponsor: false, name: "title", rate: "0", notify: true, clip: true }, fmts: ["mp3"] };
 let api = null;
 const t = (k, ...a) => { const v = (L[S.lang] || L.ru)[k]; return typeof v === "function" ? v(...a) : (v ?? k); };
 
@@ -361,6 +414,8 @@ function applyLang(l) {
   $("#btnOpenDir").textContent = S.platform === "mac" ? t("openFinder") : t("openDir");
   $("#btnClear").title = t("clearList");
   $("#tEnd").placeholder = t("trimEnd");
+  $("#url").placeholder = t("ph");
+  renderAdv();
   applyMode(); renderHistory(S.history || []); renderQueue(S.qitems || []);
 }
 function applyTheme(th) {
@@ -369,8 +424,29 @@ function applyTheme(th) {
   document.querySelectorAll("#theme button").forEach(b => b.classList.toggle("on", b.dataset.theme === th));
 }
 function goLabel() {
-  const v = S.mode === "video";
-  $("#goText").textContent = (S.running || S.queue) ? t(v ? "addV" : "addA") : t(v ? "goV" : "goA");
+  const v = S.mode === "video", f = v ? "MP4" : (S.opts.fmt || "mp3").toUpperCase();
+  const typed = $("#url").value.trim();
+  if (typed && !splitUrls(typed).length) { $("#goText").textContent = t("search"); return; }
+  $("#goText").textContent = (S.running || S.queue) ? `${t("addA").split(":")[0]}: ${f}` : `${t("download")} ${f}`;
+}
+function seg(el, items, cur, onPick) {
+  el.innerHTML = "";
+  items.forEach(([val, label]) => {
+    const b = document.createElement("button"); b.className = "opt" + (String(cur) === String(val) ? " on" : ""); b.textContent = label;
+    b.onclick = () => { onPick(val); }; el.appendChild(b);
+  });
+}
+function setOpt(k, v) { S.opts[k] = v; api && api.set_opt && api.set_opt(k, v); renderAdv(); goLabel(); }
+function renderAdv() {
+  seg($("#fmtSeg"), S.fmts.map(f => [f, f.toUpperCase()]), S.opts.fmt, v => setOpt("fmt", v));
+  seg($("#nameSeg"), [["title", t("nTitle")], ["artist", t("nArtist")], ["date", t("nDate")]], S.opts.name, v => setOpt("name", v));
+  seg($("#rateSeg"), [["0", t("unlimited")], ["1", t("mbs", 1)], ["5", t("mbs", 5)], ["10", t("mbs", 10)]], S.opts.rate, v => setOpt("rate", v));
+  document.querySelectorAll("[data-opt]").forEach(r => r.querySelector(".switch").classList.toggle("on", !!S.opts[r.dataset.opt]));
+  $("#quality").parentElement.style.display = (S.mode === "audio" && S.opts.fmt === "flac") ? "none" : "";
+}
+function extraOpts() {
+  const o = S.opts;
+  return { subs: S.subs, fmt: o.fmt, norm: o.norm, chapters: o.chapters, sponsor: o.sponsor, name: o.name, rate: o.rate };
 }
 function applyMode() {
   const v = S.mode === "video";
@@ -405,7 +481,7 @@ function renderHistory(items) {
     const v = h.mode === "video";
     const el = document.createElement("div"); el.className = "item";
     el.innerHTML = `<span class="orb gem" style="--c: var(--${v ? "coral" : "violet"})">${v ? ICON_VIDEO : ICON_AUDIO}</span>
-      <div class="item-t"><b>${esc(h.title)}</b><small>${v ? "MP4" : "MP3"}${h.size ? " · " + fmtSize(h.size) : ""}</small></div>
+      <div class="item-t"><b>${esc(h.title)}</b><small>${esc((String(h.path).match(/\.(\w+)$/) || [, v ? "mp4" : "mp3"])[1].toUpperCase())}${h.size ? " · " + fmtSize(h.size) : ""}</small></div>
       <button class="icon-btn" data-a="open" title="${esc(t("open"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 11 7-11 7z"/></svg></button>
       <button class="icon-btn" data-a="dir" title="${esc(t("showDir"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>`;
     el.querySelector('[data-a="open"]').onclick = () => api.open_file(h.path);
@@ -478,7 +554,7 @@ function showResult(e) {
   const box = $("#jobBox");
   if (e.state === "done") {
     const n = e.count || 1;
-    const sub = (n > 1 ? t("files", n) : (e.title || t("saved"))) + (e.subs == null ? "" : t("subsGot", e.subs));
+    const sub = (n > 1 ? t("files", n) : (e.title || t("saved"))) + (e.parts ? t("parts", e.parts) : "") + (e.subs == null ? "" : t("subsGot", e.subs));
     box.innerHTML = `<div class="glass job ok"><span class="orb" style="--c: var(--mint); width:56px;height:56px">${ICON_OK}</span><div class="job-info"><div class="job-name">${esc(t("done"))}</div><div class="job-stage">${esc(sub)}</div></div><button class="btn btn-glass btn-sm" id="btnShow">${esc(t("show"))}</button></div>`;
     $("#btnShow").onclick = () => api.reveal(e.path);
     if (e.history) renderHistory(e.history);
@@ -496,6 +572,11 @@ async function poll() {
   if (!api) return;
   let r; try { r = await api.poll(); } catch (e) { return; }
   (r.events || []).forEach(showResult);
+  if (r.upd && r.upd.state) {
+    const b = $("#upd");
+    if (r.upd.state === "running") b.textContent = t("updating", Math.round((r.upd.pct || 0) * 100));
+    else if (r.upd.state === "error" && !b.dataset.err) { b.dataset.err = 1; toast("err", t("updErr"), r.upd.error || ""); }
+  }
   renderQueue(r.queue || []);
   const j = r.job || {};
   if (j.state === "running") { if (!S.running) setRunning(true); renderJob(j); }
@@ -510,6 +591,8 @@ function splitUrls(text) { return (String(text).match(/https?:\/\/.+?(?=https?:\
 
 async function go() {
   const urls = splitUrls($("#url").value);
+  const typed = $("#url").value.trim();
+  if (!urls.length && typed.length > 1) return doSearch(typed);
   if (!urls.length) {
     const f = $("#url"); f.classList.remove("bad"); void f.offsetWidth; f.classList.add("bad"); f.focus();
     $("#hint").textContent = t("badUrl"); return;
@@ -517,23 +600,48 @@ async function go() {
   const a = $("#tStart").value, b = $("#tEnd").value;
   if (!okTime(a) || !okTime(b)) { $("#hint").textContent = t("badTime"); return; }
   $("#hint").textContent = "";
-  const extra = { start: a.trim(), end: b.trim(), subs: S.subs };
+  const extra = Object.assign(extraOpts(), { start: a.trim(), end: b.trim() });
   let added = 0, err = "";
   for (const u of urls) {
     const r = await api.start(u, S.mode, S.quality[S.mode], S.playlist, $("#outdir").value, extra);
     if (r.ok) added++; else err = r.error;
   }
   if (err && !added) { showResult({ state: "error", error: err }); return; }
-  $("#url").value = ""; $("#tStart").value = ""; $("#tEnd").value = "";
+  $("#url").value = ""; $("#tStart").value = ""; $("#tEnd").value = ""; goLabel();
   if (S.running || added > 1) toast("ok", t("added", added), "");
   if (!S.running) { setRunning(true); renderJob({ state: "running", stage: "connect", pct: 0 }); }
 }
 
+function fmtDur(s) { s = Math.round(s || 0); if (!s) return ""; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; }
+async function doSearch(q) {
+  const box = $("#results"); box.hidden = false;
+  box.innerHTML = `<div class="hist-head"><b>${esc(t("searching"))}</b></div>`;
+  let r; try { r = await api.search(q); } catch (e) { r = { error: String(e) }; }
+  if (!Array.isArray(r) || !r.length) { box.innerHTML = `<div class="hist-head"><b>${esc(r && r.error ? t("fail") : t("noRes"))}</b><button class="icon-btn" id="resX">✕</button></div>`; $("#resX").onclick = () => box.hidden = true; return; }
+  const fa = (S.opts.fmt || "mp3").toUpperCase();
+  box.innerHTML = `<div class="hist-head"><b>${esc(q)}</b><button class="icon-btn" id="resX">✕</button></div>` + r.map((x, i) =>
+    `<div class="res"><img loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(x.id)}/mqdefault.jpg" alt=""><div class="rt"><b>${esc(x.title)}</b><small>${esc(x.channel)}${x.duration ? " · " + fmtDur(x.duration) : ""}</small></div>
+    <button class="btn btn-brand btn-sm" data-i="${i}" data-m="audio">${fa}</button><button class="btn btn-glass btn-sm" data-i="${i}" data-m="video">MP4</button></div>`).join("");
+  $("#resX").onclick = () => box.hidden = true;
+  box.querySelectorAll("button[data-i]").forEach(b => b.onclick = () => { b.disabled = true; window.extDownload(r[+b.dataset.i].url, b.dataset.m); });
+}
+let lastClip = "";
+async function checkClip() {
+  if (!api || S.platform === "web" || !S.opts.clip || document.hidden) return;
+  let x; try { x = await api.paste(); } catch (e) { return; }
+  const u = splitUrls(x || "")[0];
+  if (!u || u === lastClip || $("#url").value.includes(u)) return;
+  lastClip = u;
+  $("#clipText").innerHTML = `<b>${esc(t("clipFound"))}</b> ${esc(u)}`;
+  $("#clipBar").hidden = false;
+  $("#clipGo").onclick = () => { $("#clipBar").hidden = true; window.extDownload(u, S.mode); };
+}
 async function checkUpdate(tries) {
   if (!api.check_update) return;
   let u; try { u = await api.check_update(); } catch (e) { return; }
   if (u && u.version) {
-    const b = $("#upd"); b.hidden = false; b.textContent = t("update", u.version); b.onclick = () => api.open_url(u.url);
+    const b = $("#upd"); b.hidden = false; b.textContent = t("update", u.version);
+    b.onclick = async () => { if (u.asset) { delete b.dataset.err; const r = await api.install_update(); if (r && r.ok) { b.textContent = t("updating", 0); return; } } api.open_url(u.url); };
   } else if (tries > 0) setTimeout(() => checkUpdate(tries - 1), 4000);
 }
 
@@ -543,6 +651,7 @@ async function init() {
   S.dirs = st.dirs; S.lists = { audio: st.audio_q, video: st.video_q };
   S.quality = { audio: st.audio_q[0], video: st.video_q[0] };
   S.mode = st.mode || "audio"; S.platform = st.platform; S.subs = !!st.subs;
+  if (st.opts) Object.assign(S.opts, st.opts); if (st.audio_fmt) S.fmts = st.audio_fmt;
   if (st.platform === "mac") document.body.classList.add("mac");
   if (st.platform === "web") document.body.classList.add("web");
   $("#subsSwitch").classList.toggle("on", S.subs);
@@ -562,6 +671,11 @@ async function init() {
   $("#btnClear").onclick = async () => { await api.clear_history(); renderHistory([]); };
   $("#btnClearQ").onclick = () => api.clear_queue();
   $("#btnGo").onclick = go;
+  document.querySelectorAll("[data-opt]").forEach(r => r.onclick = () => setOpt(r.dataset.opt, !S.opts[r.dataset.opt]));
+  $("#url").addEventListener("input", goLabel);
+  $("#clipNo").onclick = () => $("#clipBar").hidden = true;
+  window.addEventListener("focus", checkClip);
+  setTimeout(checkClip, 600);
   $("#url").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
   $("#url").focus();
   setInterval(poll, 350);
@@ -572,7 +686,7 @@ window.extDownload = (url, mode) => {
   if (!api) return "busy";
   mode = mode === "video" ? "video" : "audio";
   if (mode !== S.mode) { S.dirs[S.mode] = $("#outdir").value; S.mode = mode; applyMode(); api.set_mode(mode); }
-  api.start(url, mode, S.quality[mode], false, $("#outdir").value, { subs: S.subs }).then(r => {
+  api.start(url, mode, S.quality[mode], false, $("#outdir").value, extraOpts()).then(r => {
     if (r.ok && !S.running) { setRunning(true); renderJob({ state: "running", stage: "connect", pct: 0 }); }
     else if (r.ok) toast("ok", t("added", 1), url);
   });

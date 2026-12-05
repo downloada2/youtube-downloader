@@ -16,13 +16,13 @@ echo "== Creating virtual environment (.venv) =="
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen
+pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs
 
 echo "== Building $NAME.app =="
 pyinstaller --noconfirm --clean --windowed --name "$NAME" \
     --icon "$PWD/app_icon.icns" --osx-bundle-identifier com.ytdl.downloader \
     --add-data "$PWD/ui:ui" \
-    --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-all webview \
+    --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-all webview --collect-all certifi --collect-all curl_cffi --collect-all mutagen --collect-all yt_dlp_ejs \
     --exclude-module tkinter \
     --distpath dist --workpath build --specpath build \
     yt_downloader.py

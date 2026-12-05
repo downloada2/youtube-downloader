@@ -17,6 +17,7 @@
       get_state: call("get_state"), set_theme: call("set_theme"), set_mode: call("set_mode"),
       start: call("start"), cancel: call("cancel"), poll: call("poll"), clear_history: call("clear_history"),
       set_lang: call("set_lang"), set_subs: call("set_subs"), check_update: call("check_update"), clear_queue: call("clear_queue"),
+      set_opt: call("set_opt"), search: call("search"), install_update: async () => ({ ok: false }),
       open_url: async () => {},
       paste: async () => { try { return (await navigator.clipboard.readText()).trim(); } catch (e) { return ""; } },
       pick_folder: async () => null, open_folder: async () => {}, exit_app: async () => {},
