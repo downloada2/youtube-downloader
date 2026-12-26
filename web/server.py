@@ -2,7 +2,7 @@
 
 Each browser gets a private session (random id kept in localStorage). A download runs on the server with
 yt-dlp + ffmpeg into a per-session temp folder; the finished file is handed to the browser as a normal
-download and deleted after a while. Only links from yt_downloader.SITES, no playlists, one job per visitor.
+download and deleted after a while. Only links from ui/services.json, no playlists, one job per visitor.
 
     pip install yt-dlp imageio-ffmpeg        # (or ffmpeg from the OS)
     python web/server.py [--host 127.0.0.1] [--port 8080]
@@ -64,7 +64,7 @@ class WebApi(core.Api):
     def __init__(self, sid):
         self._window = None
         self._lock = threading.Lock()
-        self._cfg = {}
+        self._cfg = {"opt_any": False}  # the public server only takes catalogue sites
         self._history = []
         self._exit_ok = False
         self._update = {}
@@ -77,6 +77,9 @@ class WebApi(core.Api):
 
     def _save(self):
         pass
+
+    def _update_on_error(self):
+        return False
 
     def _notify_ok(self):
         return False  # never pop notifications on the server
@@ -92,6 +95,7 @@ class WebApi(core.Api):
 
     def get_state(self):
         st = super().get_state()
+        st["opts"]["any"] = False
         st.update(platform="web", history=self._hist(), dirs={"audio": "", "video": ""})
         return st
 
@@ -143,10 +147,6 @@ def janitor():
 def running_count():
     with SLOCK:
         return sum(1 for s in SESSIONS.values() if s._job.get("state") == "running")
-
-
-def is_youtube(url):
-    return core.supported(url)  # YouTube, VK, Rutube, TikTok, SoundCloud… (list in yt_downloader.SITES)
 
 
 class H(BaseHTTPRequestHandler):
@@ -224,12 +224,19 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "bad_json"}, 400)
         s, name = session(sid), m.group(1)
         if name in ("get_state", "set_theme", "set_mode", "set_lang", "set_subs", "check_update", "cancel", "poll",
-                    "clear_history", "clear_queue", "set_opt"):
+                    "clear_history", "clear_queue", "set_opt", "set_service"):
+            if name == "set_opt" and args[:1] in (["any"], ["folders"]):
+                return self._json(None)
             return self._json(getattr(s, name)(*args))
         if name == "search":
             if not self._search_ok():
                 return self._json({"error": "rate"})
             return self._json(s.search(str((args or [""])[0])[:200], 10))
+        if name == "probe":
+            url = str((args or [""])[0]).strip()[:2000]
+            if s._block(url) == "" and not self._search_ok():
+                return self._json({"error": "rate"})
+            return self._json(s.probe(url))
         if name == "start":
             return self._json(self._start(s, args))
         self._json({"error": "unknown"}, 404)
@@ -246,8 +253,9 @@ class H(BaseHTTPRequestHandler):
     def _start(self, s, args):
         url, mode, quality, _pl, _dir, extra = (list(args) + ["", "audio", "", False, "", {}])[:6]
         url = str(url).strip()
-        if not is_youtube(url):
-            return {"ok": False, "error": "only_youtube"}
+        why = s._block(url)
+        if why:
+            return {"ok": False, "error": why, "id": (core.service_of(url) or {}).get("id", "")}
         mode = "video" if mode == "video" else "audio"
         allowed = core.VIDEO_Q if mode == "video" else core.AUDIO_Q
         quality = quality if quality in allowed else allowed[0]

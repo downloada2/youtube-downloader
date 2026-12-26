@@ -9,13 +9,11 @@ chrome.runtime.sendMessage({ type: "ping" }, (r) => {
 document.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab && tab.url || "";
-  if (!ytdlSupported(url)) {
+  if (!/^https?:/.test(url)) {
     st.textContent = "Откройте страницу видео: YouTube, VK, Rutube, TikTok…"; st.className = "bad"; return;
   }
   chrome.runtime.sendMessage({ type: "download", url, mode: b.dataset.m }, (r) => {
-    if (!r || r.error === "offline") { st.textContent = "Программа не запущена"; st.className = "bad"; }
-    else if (r.error === "busy") { st.textContent = "Занята другой загрузкой"; st.className = "bad"; }
-    else if (r.ok) { st.textContent = "Отправлено в программу ✓"; st.className = "ok"; }
-    else { st.textContent = "Не получилось"; st.className = "bad"; }
+    const ok = r && r.ok;
+    st.textContent = ok ? "Отправлено в программу ✓" : ytdlErr(r); st.className = ok ? "ok" : "bad";
   });
 }));

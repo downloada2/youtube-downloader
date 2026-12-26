@@ -80,29 +80,77 @@ ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 IS_WIN = platform.system() == "Windows"
 IS_MAC = platform.system() == "Darwin"
 TITLE = "YouTube Downloader"
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 REPO = "downloada2/youtube-downloader"
 AUDIO_Q = ["320 kbps", "192 kbps", "128 kbps"]
 VIDEO_Q = ["best", "1080p", "720p", "480p", "360p"]
 AUDIO_FMT = ["mp3", "m4a", "opus", "flac"]
 OPT_DEFAULTS = {"fmt": "mp3", "norm": False, "chapters": False, "sponsor": False, "name": "title", "rate": "0",
-                "notify": True, "clip": True}
+                "notify": True, "clip": True, "any": True, "folders": False}
 NAME_TPL = {"title": "%(title).150s", "artist": "%(uploader).60s - %(title).120s", "date": "%(upload_date>%Y-%m-%d)s %(title).140s"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-# Sites the extension bridge / web version accept (the desktop app itself takes any link yt-dlp knows).
-SITES = ("youtube.com", "youtu.be", "vk.com", "vk.ru", "vkvideo.ru", "rutube.ru", "ok.ru", "dzen.ru", "vimeo.com",
-         "tiktok.com", "soundcloud.com", "dailymotion.com", "twitch.tv", "x.com", "twitter.com", "instagram.com",
-         "facebook.com", "fb.watch", "bandcamp.com", "reddit.com", "bilibili.com", "music.yandex.ru", "pinterest.com")
+# Catalogue of services (ui/services.json) - the single source for the app, extension, web and Android.
+_CAT = json.loads((ROOT / "ui" / "services.json").read_text(encoding="utf-8"))
+SERVICES, DRM = _CAT["services"], _CAT["drm"]
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(str(url))
+        return (u.hostname or "").lower() if u.scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
+def _match(host: str, domains) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def service_of(url: str):
+    """Catalogue entry the link belongs to, or None. The longest matching domain wins (live.vkvideo.ru vs vkvideo.ru)."""
+    h = _host(url)
+    hits = [(len(d), s) for s in SERVICES for d in s["domains"] if _match(h, [d])]
+    return max(hits, key=lambda x: x[0])[1] if hits else None
 
 
 def supported(url: str) -> bool:
-    from urllib.parse import urlparse
-    try:
-        u = urlparse(url)
-    except ValueError:
-        return False
-    host = (u.hostname or "").lower()
-    return u.scheme in ("http", "https") and any(host == s or host.endswith("." + s) for s in SITES)
+    return service_of(url) is not None
+
+
+def link_block(url: str, off=(), any_site=True) -> str:
+    """'' = the link may be downloaded, otherwise the reason: bad_url / drm / service_off / unknown_site."""
+    h = _host(url)
+    if not h:
+        return "bad_url"
+    if _match(h, DRM):
+        return "drm"
+    s = service_of(url)
+    if s:
+        return "service_off" if s["id"] in off else ""
+    return "" if any_site else "unknown_site"
+
+
+# yt-dlp error text -> reason the page can explain in plain words. Order matters.
+_ERRORS = [
+    ("drm", r"\bDRM\b"),
+    ("noaudio", r"unable to obtain file audio codec|does not contain any stream|matches no streams"),
+    ("geo", r"geo.?restrict|not available (?:in|from) your (?:country|location|region)|blocked .{0,30}in your country|HTTP Error 451"),
+    ("rate", r"HTTP Error 429|too many requests|rate.?limit|confirm you.re not a bot"),
+    ("live", r"live event will begin|premieres in|is offline|not currently live|is not live"),
+    ("login", r"log.?in|sign in|registered users|cookies|authenticat|private|only available for|members.only|subscriber|subscription|"
+              r"password|HTTP Error 401|age.restrict|confirm your age|account credentials"),
+    ("gone", r"HTTP Error 4(?:04|10)|not exist|no longer|removed|deleted|unavailable|not found|not available|terminated"),
+    ("network", r"timed? ?out|connection|getaddrinfo|resolve|reset by peer|SSL|unreachable|Remote end closed|IncompleteRead"),
+    ("nomedia", r"no video|Unsupported URL|no media|There.s no|no formats|Requested format"),
+    ("blocked", r"HTTP Error 403|Forbidden|Cloudflare"),
+    ("outdated", r"Unable to extract|please report this issue|Failed to parse JSON|KeyError|HTTP Error 400|HTTP Error 5\d\d"),
+    ("disk", r"No space left|Permission denied|Errno 28|Errno 13"),
+]
+
+
+def explain(msg: str) -> str:
+    return next((code for code, rx in _ERRORS if re.search(rx, msg or "", re.I)), "unknown")
 
 
 def notify(title: str, text: str):
@@ -215,6 +263,8 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
         rl = 0
     if rl > 0:
         o["ratelimit"] = rl * 1024 * 1024
+    else:
+        o["concurrent_fragment_downloads"] = 4  # Rutube, VK, Twitch… serve hundreds of small pieces
     pps = []
     if extra.get("sponsor"):
         # SponsorBlock (YouTube only, other sites just skip it): cut sponsor/intro/self-promo segments.
@@ -229,7 +279,9 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
         o["merge_output_format"] = "mp4"
     else:
         fmt = extra.get("fmt") if extra.get("fmt") in AUDIO_FMT else "mp3"
-        o["format"] = "bestaudio[ext=m4a]/bestaudio/best" if fmt == "m4a" else "bestaudio/best"
+        # No separate audio track: a small muxed file has the same sound, no need to fetch 1080p.
+        small = "bestaudio/best[height<=480][acodec!=?none]/best[acodec!=?none]/best"
+        o["format"] = "bestaudio[ext=m4a]/" + small if fmt == "m4a" else small
         pps.append({"key": "FFmpegExtractAudio", "preferredcodec": fmt,
                     "preferredquality": "0" if fmt == "flac" else quality.split()[0]})
         if extra.get("norm"):
@@ -254,6 +306,54 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
                         "chapter": str(outdir / "%(title).100s" / "%(section_number)02d - %(section_title).120s.%(ext)s")}
     o["postprocessors"] = pps
     return o
+
+
+def run_ydl(url, opts, download=True):
+    """extract_info; sites that turn away non-browsers get a second try that looks like Chrome (curl_cffi)."""
+    if (service_of(url) or {}).get("id") == "bilibili":
+        opts = {**opts, "http_chunk_size": 5 << 20}  # its CDN answers 403 to a request for the whole file
+    try:
+        with yt_dlp.YoutubeDL(opts) as y:
+            return y.extract_info(url, download=download)
+    except yt_dlp.utils.DownloadCancelled:
+        raise
+    except Exception as ex0:  # noqa: BLE001
+        first = ex0
+        if explain(str(first)) not in ("blocked", "network"):
+            raise
+        for target in ("chrome", "safari"):
+            try:
+                from yt_dlp.networking.impersonate import ImpersonateTarget
+                y = yt_dlp.YoutubeDL({**opts, "impersonate": ImpersonateTarget.from_str(target)})
+            except Exception:  # noqa: BLE001 - no curl_cffi in this build
+                break
+            try:
+                with y:
+                    return y.extract_info(url, download=download)
+            except yt_dlp.utils.DownloadCancelled:
+                raise
+            except Exception as ex:  # noqa: BLE001
+                first = ex
+                if explain(str(ex)) not in ("blocked", "network"):
+                    break
+        raise first
+
+
+def _cut_local(path, a, b, video):
+    """Cut a finished file (used when ffmpeg can't cut the site's stream on the fly). Returns the new path."""
+    src = Path(path)
+    out = src.with_name(f"{src.stem} ({int(a or 0)}-{int(b) if b is not None else 'end'}){src.suffix}")
+    exe = str(Path(ffmpeg_location()) / "ffmpeg.exe") if IS_WIN and Path(ffmpeg_location()).is_dir() else ffmpeg_location()
+    cmd = [exe, "-y", "-v", "error", "-ss", str(a or 0)] + (["-to", str(b)] if b is not None else []) + ["-i", str(src)]
+    # audio: exact enough with stream copy; video: re-encode, a copy would start at the previous keyframe
+    cmd += (["-map", "0:V:0", "-map", "0:a?", "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k"]
+            if video else ["-map", "0:a", "-map", "0:v?", "-c", "copy"])
+    r = subprocess.run(cmd + [str(out)], capture_output=True, creationflags=0x08000000 if IS_WIN else 0)
+    if r.returncode or not out.exists() or not out.stat().st_size:
+        out.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg cut failed: " + r.stderr.decode("utf-8", "replace")[-200:])
+    src.unlink(missing_ok=True)
+    return str(out)
 
 
 def _clipboard_text() -> str:
@@ -360,6 +460,8 @@ class Api:
             "subs": bool(self._cfg.get("subs")), "engine": yt_dlp.version.__version__,
             "audio_q": AUDIO_Q, "video_q": VIDEO_Q, "audio_fmt": AUDIO_FMT,
             "opts": {k: self._cfg.get("opt_" + k, d) for k, d in OPT_DEFAULTS.items()},
+            "services": [{k: s.get(k) for k in ("id", "name", "group", "domains", "audio", "state")} for s in SERVICES],
+            "off": self._off(),
         }
 
     def set_opt(self, key, value):
@@ -367,6 +469,55 @@ class Api:
             d = OPT_DEFAULTS[key]
             self._cfg["opt_" + key] = bool(value) if isinstance(d, bool) else str(value)[:20]
             self._save()
+
+    # ---- services
+    def _off(self):
+        return [x for x in self._cfg.get("services_off", []) if isinstance(x, str)]
+
+    def _block(self, url):
+        return link_block(url, self._off(), bool(self._cfg.get("opt_any", True)))
+
+    def set_service(self, sid, on):
+        if not any(s["id"] == sid for s in SERVICES):
+            return self._off()
+        off = [x for x in self._off() if x != sid]
+        self._cfg["services_off"] = off if on else off + [sid]
+        self._save()
+        return self._off()
+
+    def probe(self, url):
+        """What is behind the link: title, author, duration, cover, heights - without downloading."""
+        url = str(url or "").strip()
+        svc = service_of(url) or {}
+        base = {"url": url, "service": svc.get("name", ""), "audio": bool(svc.get("audio"))}
+        why = self._block(url)
+        if why:
+            return {**base, "error": why, "id": svc.get("id", "")}
+        for last in (False, True):
+            try:
+                info = run_ydl(url, {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
+                                     "extract_flat": "in_playlist", "noplaylist": True, "playlistend": 200,
+                                     "socket_timeout": 15, "extractor_retries": 1}, False)
+                break
+            except Exception as ex:  # noqa: BLE001
+                msg = ANSI.sub("", str(ex)).replace("ERROR: ", "").strip()
+                code = explain(msg)
+                if last or code not in ("unknown", "network"):
+                    return {**base, "error": code, "detail": msg[:400] or repr(ex)[:400]}
+        info = info or {}
+        count = 0
+        if info.get("_type") == "playlist":
+            entries = [e for e in info.get("entries") or [] if e]
+            count = len(entries)
+            if count == 1:
+                info = {**info, **{k: v for k, v in entries[0].items() if v}}
+        fm = info.get("formats") or []
+        thumbs = info.get("thumbnails") or []
+        thumb = info.get("thumbnail") or (thumbs[-1].get("url") if thumbs else "") or ""
+        return {**base, "title": info.get("title") or "", "author": info.get("uploader") or info.get("channel") or "",
+                "duration": info.get("duration") or 0, "count": count, "live": bool(info.get("is_live")),
+                "thumb": thumb if str(thumb).startswith("http") else "",
+                "heights": sorted({int(f["height"]) for f in fm if f.get("height") and f.get("vcodec") != "none"})}
 
     def search(self, query, n=12):
         """Search YouTube by words -> [{id, url, title, channel, duration}] (flat, no download)."""
@@ -515,16 +666,24 @@ class Api:
     # ---- download queue
     def start(self, url, mode, quality, playlist, outdir, extra=None):
         url = (url or "").strip()
-        if not url.startswith("http"):
-            return {"ok": False, "error": "bad_url"}
-        video = mode == "video"
+        why = self._block(url)
+        svc = service_of(url) or {}
+        if why:
+            return {"ok": False, "error": why, "id": svc.get("id", ""), "service": svc.get("name", ""), "url": url}
+        video = mode == "video" and not svc.get("audio")  # SoundCloud & co. have no video at all
         out = Path(outdir)
         try:
             out.mkdir(parents=True, exist_ok=True)
         except OSError as ex:
             return {"ok": False, "error": f"folder: {ex}"}
-        self._cfg["dir_video" if video else "dir_audio"] = str(out)
+        if (mode == "video") == video:
+            self._cfg["dir_video" if video else "dir_audio"] = str(out)
         self._save()
+        if self._cfg.get("opt_folders"):
+            out = out / (svc.get("name") or _host(url).removeprefix("www.") or "Другое")
+            out.mkdir(parents=True, exist_ok=True)
+        if mode == "video" and not video:
+            quality = AUDIO_Q[0]
         item = {"url": url, "video": video, "quality": quality, "playlist": bool(playlist), "out": out,
                 "extra": dict(extra or {})}
         with self._lock:
@@ -588,9 +747,23 @@ class Api:
 
         mode = "video" if video else "audio"
         try:
-            with yt_dlp.YoutubeDL(build_opts(video, quality, outdir, playlist, hook, extra)) as y:
-                info = y.extract_info(url, download=True)
+            ex = dict(extra or {})
+            cut = parse_time(ex.get("start")), parse_time(ex.get("end"))
+            try:
+                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, ex))
+                cut = (None, None)
+            except yt_dlp.utils.DownloadCancelled:
+                raise
+            except Exception as err:  # noqa: BLE001
+                if cut == (None, None) or "ffmpeg exited" not in str(err):
+                    raise
+                # ffmpeg could not cut this site's stream: take the whole file and cut it here
+                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, {**ex, "start": "", "end": "", "chapters": False}))
             got = [(t, p) for t, p in _entries(info) if p]
+            if cut != (None, None):
+                self._set(stage="convert")
+                got = [(t, _cut_local(p, *cut, video)) for t, p in got]
+            svc = (service_of(url) or {}).get("name", "")
             parts = []
             if (extra or {}).get("chapters"):
                 for e in (info.get("entries") or [info]):
@@ -603,12 +776,12 @@ class Api:
                 self._set(stage="subs")
                 subs = fetch_subs(url, outdir)
             for t, p in got:
-                self._history.insert(0, {"title": t or Path(p).stem, "path": p, "mode": mode,
+                self._history.insert(0, {"title": t or Path(p).stem, "path": p, "mode": mode, "svc": svc,
                                          "size": Path(p).stat().st_size if Path(p).exists() else 0, "ts": int(time.time())})
             self._save()
             for cp in parts:
                 if Path(cp).exists():
-                    self._history.insert(0, {"title": Path(cp).stem, "path": cp, "mode": mode,
+                    self._history.insert(0, {"title": Path(cp).stem, "path": cp, "mode": mode, "svc": svc,
                                              "size": Path(cp).stat().st_size, "ts": int(time.time())})
             self._save()
             return {"state": "done", "count": len(got), "parts": len(parts), "title": got[0][0] if got else "",
@@ -619,7 +792,16 @@ class Api:
             if self._cancel:
                 return {"state": "cancelled"}
             msg = ANSI.sub("", str(ex)).replace("ERROR: ", "").strip()
-            return {"state": "error", "error": msg[:400], "url": url}
+            code = explain(msg)
+            if code == "outdated" and self._update_on_error():
+                code = "outdated_new"
+            return {"state": "error", "error": code, "detail": msg[:600], "url": url,
+                    "service": (service_of(url) or {}).get("name") or _host(url)}
+
+    def _update_on_error(self):
+        """The site changed: fetch a newer yt-dlp right away (it is used from the next start)."""
+        self._set(stage="engine")
+        return update_engine()
 
     def history(self):
         return [h for h in self._history if Path(h["path"]).exists()]
@@ -637,17 +819,17 @@ def _gh_json(url):
 
 
 def update_engine():
-    """Download the newest yt-dlp (pure-Python zipapp) into APP_HOME/engine; used from the next start."""
+    """True when a newer engine was fetched. Download the newest yt-dlp (pure-Python zipapp) into APP_HOME/engine; used from the next start."""
     import urllib.request
     import zipfile
     try:
         rel = _gh_json("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest")
         tag = rel.get("tag_name") or ""
         if _vtuple(tag) <= _vtuple(yt_dlp.version.__version__):
-            return
+            return False
         asset = next((x for x in rel.get("assets", []) if x.get("name") == "yt-dlp"), None)
         if not asset:
-            return
+            return False
         ENGINE_DIR.mkdir(parents=True, exist_ok=True)
         name = f"yt-dlp-{tag}.zip"
         tmp = ENGINE_DIR / (name + ".part")
@@ -661,8 +843,9 @@ def update_engine():
         for old in ENGINE_DIR.glob("yt-dlp-*.zip"):
             if old.name != name:
                 old.unlink(missing_ok=True)
+        return True
     except Exception:  # noqa: BLE001
-        pass
+        return False
 
 
 BRIDGE_PORT = 47653
@@ -671,7 +854,6 @@ BRIDGE_PORT = 47653
 def start_bridge(api):
     """Local 127.0.0.1 endpoint for the Chrome extension (only chrome-extension:// origins are accepted)."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from urllib.parse import urlparse
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -697,7 +879,8 @@ def start_bridge(api):
         def do_GET(self):
             if not self._origin_ok():
                 return self._send(403, {"ok": False})
-            self._send(200, {"ok": True, "app": "ytdl", "version": VERSION, "busy": self._busy()})
+            self._send(200, {"ok": True, "app": "ytdl", "version": VERSION, "busy": self._busy(),
+                             "off": api._off(), "any": bool(api._cfg.get("opt_any", True))})
 
         def _busy(self):
             return api._job.get("state") == "running"
@@ -710,9 +893,9 @@ def start_bridge(api):
             except ValueError:
                 return self._send(400, {"ok": False, "error": "bad_json"})
             url = str(data.get("url", ""))
-            host = (urlparse(url).hostname or "").lower()
-            if not supported(url):
-                return self._send(400, {"ok": False, "error": "bad_url"})
+            why = api._block(url)
+            if why:
+                return self._send(200, {"ok": False, "error": why})
             mode = "video" if data.get("mode") == "video" else "audio"
             try:
                 api._window.evaluate_js(f"window.extDownload({json.dumps(url)}, {json.dumps(mode)})")
@@ -743,9 +926,12 @@ def _selftest():
         extra["start"], extra["end"] = sys.argv[sys.argv.index("--trim") + 1].split("-")
     out = Path(os.environ.get("TEMP", "/tmp")) / "ytdl_selftest"
     out.mkdir(exist_ok=True)
-    with yt_dlp.YoutubeDL(build_opts(video, (VIDEO_Q if video else AUDIO_Q)[-1], out, False,
-                                     lambda d: None, extra)) as y:
-        y.extract_info(url, download=True)
+    try:
+        run_ydl(url, build_opts(video, (VIDEO_Q if video else AUDIO_Q)[-1], out, False, lambda d: None, extra))
+    except Exception:  # noqa: BLE001 - a windowed exe has no console: leave the reason in a file
+        import traceback
+        (out / "selftest.err").write_text(traceback.format_exc(), encoding="utf-8")
+        sys.exit(1)
     if extra["subs"]:
         fetch_subs(url, out)
     (out / "selftest.ok").write_text("OK " + yt_dlp.version.__version__ + " " + ",".join(p.name for p in out.iterdir()),

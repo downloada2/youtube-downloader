@@ -1,5 +1,5 @@
 ﻿#define MyAppName "YouTube Downloader"
-#define MyAppVersion "3.2.0"
+#define MyAppVersion "3.3.0"
 #define MyAppExeName "YouTube Downloader.exe"
 
 [Setup]

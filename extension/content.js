@@ -1,4 +1,4 @@
-// Плавающая панель «MP3 / MP4» на страницах видео YouTube, VK и Rutube (Shadow DOM, чтобы стили сайта не мешали).
+// Плавающая панель «MP3 / MP4» на страницах видео сайтов из каталога (Shadow DOM, чтобы стили сайта не мешали).
 (() => {
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;display:none";
@@ -28,22 +28,18 @@
 
   root.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "download", url: location.href, mode: b.dataset.m }, (r) => {
-      if (!r || r.error === "offline") say("Запустите программу YouTube Downloader");
-      else if (r.error === "busy") say("Программа занята другой загрузкой");
-      else if (r.ok) say("Отправлено в программу ✓");
-      else say("Не получилось");
+      say(r && r.ok ? "Отправлено в программу ✓" : ytdlErr(r));
     });
   }));
 
-  // Где показывать панель: страницы отдельных видео на YouTube, VK и Rutube.
-  const isVideo = () => {
-    const h = location.hostname, p = location.pathname, q = location.search;
-    if (/youtube\.com$/.test(h)) return /^\/(watch|shorts\/)/.test(p);
-    if (/(^|\.)(vk\.com|vk\.ru|vkvideo\.ru)$/.test(h)) return /^\/(video|clip)-?\d+_\d+/.test(p) || /[?&]z=(video|clip)-?\d+_\d+/.test(q);
-    if (/rutube\.ru$/.test(h)) return /^\/(video|shorts)\/[0-9a-f]{20,}/.test(p);
-    return false;
+  // Сервис, выключенный в программе, не показываем.
+  let off = [];
+  const refresh = () => chrome.runtime.sendMessage({ type: "ping" }, (r) => { void chrome.runtime.lastError; if (r && r.off) off = r.off; sync(); });
+  const sync = () => {
+    const s = ytdlService(location.href);
+    host.style.display = s && !off.includes(s.id) && ytdlIsVideoPage(location.href) ? "block" : "none";
   };
-  const sync = () => { host.style.display = isVideo() ? "block" : "none"; };
-  sync();
-  setInterval(sync, 800); // YouTube и VK — SPA, адрес меняется без перезагрузки
+  refresh();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  setInterval(sync, 800); // многие сайты меняют адрес без перезагрузки страницы
 })();
