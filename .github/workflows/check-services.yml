@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install yt-dlp mutagen certifi curl_cffi yt-dlp-ejs imageio-ffmpeg
+      - run: pip install yt-dlp mutagen certifi curl_cffi yt-dlp-ejs deno imageio-ffmpeg
       # GitHub's servers are abroad: Russian services can look worse here than from Russia
       - run: python tools/check_services.py
       - run: cat docs/services-status.md >> "$GITHUB_STEP_SUMMARY"

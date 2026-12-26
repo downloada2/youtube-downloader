@@ -1,4 +1,4 @@
-"""Web version of YouTube Downloader: the same page (ui/index.html) served by a tiny stdlib HTTP server.
+"""Web version of Video Downloader: the same page (ui/index.html) served by a tiny stdlib HTTP server.
 
 Each browser gets a private session (random id kept in localStorage). A download runs on the server with
 yt-dlp + ffmpeg into a per-session temp folder; the finished file is handed to the browser as a normal
@@ -63,6 +63,7 @@ class WebApi(core.Api):
 
     def __init__(self, sid):
         self._window = None
+        self._login_win = None
         self._lock = threading.Lock()
         self._cfg = {"opt_any": False}  # the public server only takes catalogue sites
         self._history = []
@@ -225,7 +226,7 @@ class H(BaseHTTPRequestHandler):
         s, name = session(sid), m.group(1)
         if name in ("get_state", "set_theme", "set_mode", "set_lang", "set_subs", "check_update", "cancel", "poll",
                     "clear_history", "clear_queue", "set_opt", "set_service"):
-            if name == "set_opt" and args[:1] in (["any"], ["folders"]):
+            if name == "set_opt" and args[:1] in (["any"], ["folders"], ["login"]):
                 return self._json(None)
             return self._json(getattr(s, name)(*args))
         if name == "search":
@@ -295,7 +296,7 @@ def main():
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=janitor, daemon=True).start()
-    print(f"YouTube Downloader web: http://{a.host}:{a.port}")
+    print(f"Video Downloader web: http://{a.host}:{a.port}")
     ThreadingHTTPServer((a.host, a.port), H).serve_forever()
 
 

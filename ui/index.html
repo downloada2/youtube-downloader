@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YouTube Downloader</title>
+<title>Video Downloader</title>
 <style>
 @font-face { font-family: "Manrope"; src: url("fonts/manrope.ttf") format("truetype"); font-weight: 200 800; }
 @font-face { font-family: "Unbounded"; src: url("fonts/unbounded.ttf") format("truetype"); font-weight: 200 900; }
@@ -269,7 +269,7 @@ body.m-video .aonly { display: none !important; }
       <path fill="#fff" d="M18.5 9.5v15.2a1.3 1.3 0 0 0 2 1.1l11.6-7.6a1.3 1.3 0 0 0 0-2.2L20.5 8.4a1.3 1.3 0 0 0-2 1.1z"/>
       <path fill="#fff" d="M21.5 30h5v5h4.2L24 42l-6.7-7h4.2z"/>
     </svg>
-    <div><div class="brand-name">YouTube<br>Downloader</div></div>
+    <div><div class="brand-name">Video<br>Downloader</div></div>
     <div class="brand-sub" style="margin:0 0 0 6px; align-self:flex-end; padding-bottom:3px" data-t="tagline"></div>
     <div class="spacer"></div>
     <button class="upd" id="upd" hidden></button>
@@ -325,6 +325,8 @@ body.m-video .aonly { display: none !important; }
           <div class="desk"><div class="lbl" data-t="speed"></div><div class="seg small" id="rateSeg"></div></div>
           <div class="switch-row desk" data-opt="folders"><span><span data-t="folders"></span><small data-t="foldersHint"></small></span><span class="switch"></span></div>
           <div><div class="lbl" data-t="services"></div><small style="color:var(--text-low);font-size:12px" data-t="servicesHint"></small><div id="svcBox"></div></div>
+          <div class="switch-row desk" data-opt="login"><span><span data-t="loginOpt"></span><small data-t="loginHint"></small></span><span class="switch"></span></div>
+          <div class="desk" id="loginRow" hidden><button class="btn btn-glass btn-sm" id="btnLogin" data-t="loginOpen"></button> <button class="btn btn-glass btn-sm" id="btnLogout" data-t="logout"></button></div>
           <div class="switch-row desk" data-opt="any"><span><span data-t="any"></span><small data-t="anyHint"></small></span><span class="switch"></span></div>
         </div></details>
       </div>
@@ -392,7 +394,10 @@ const L = {
     copyErr: "Подробности", copied: "Скопировано", enable: "Включить", engineStage: "Сайт изменился, обновляю движок…",
     drm: "Сервис защищён от копирования (DRM), скачать с него нельзя", service_off: n => `${n || "Сервис"} выключен в настройках`,
     unknown_site: "Сайта нет в списке, а «Любые другие сайты» выключены", geo: "Видео недоступно в вашей стране",
-    login: "Сайт показывает это видео только после входа в аккаунт. Программа скачивает то, что открыто всем",
+    login: "Сайт показывает это видео только после входа в аккаунт",
+    signIn: "Войти", loginOpt: "Вход на сайты", loginHint: "для видео, которые видны только вам: сайт откроется в окне программы",
+    loginOpen: "Открыть сайт из поля ссылки", logout: "Выйти со всех сайтов", loggedOut: "Входы забыты",
+    loginGo: "Войдите на сайте и закройте окно, программа проверит ссылку ещё раз",
     gone: "Видео удалено или ссылка неверная", network: "Сайт не отвечает или недоступен из вашей сети",
     nomedia: "На этой странице не нашлось видео", blocked: "Сайт отклонил запрос. Попробуйте позже",
     noaudio: "В этом видео нет звука. Скачайте его как видео", outdated: "Сайт изменился, и движок его пока не понимает. Обновление приходит само",
@@ -437,7 +442,10 @@ const L = {
     copyErr: "Details", copied: "Copied", enable: "Turn on", engineStage: "The site changed, updating the engine…",
     drm: "This service is copy-protected (DRM) and can't be downloaded", service_off: n => `${n || "This service"} is turned off in the options`,
     unknown_site: "This site isn't in the list and “Any other site” is off", geo: "This video is not available in your country",
-    login: "The site shows this video only to signed-in users. The app downloads what is open to everyone",
+    login: "The site shows this video only to signed-in users",
+    signIn: "Sign in", loginOpt: "Sign in to sites", loginHint: "for videos only you can see: the site opens in the app's own window",
+    loginOpen: "Open the site from the link field", logout: "Sign out everywhere", loggedOut: "Signed out",
+    loginGo: "Sign in and close the window, the app will check the link again",
     gone: "The video was removed or the link is wrong", network: "The site is not responding or can't be reached from your network",
     nomedia: "No video was found on this page", blocked: "The site refused the request. Try again later",
     noaudio: "This video has no sound. Download it as video", outdated: "The site changed and the engine can't read it yet. Updates arrive automatically",
@@ -448,7 +456,7 @@ const L = {
 };
 const S = { mode: "audio", quality: { audio: "320 kbps", video: "best" }, playlist: false, subs: false, dirs: {}, lists: {},
   running: false, theme: "night", lang: "ru", platform: "win", queue: 0,
-  opts: { fmt: "mp3", norm: false, chapters: false, sponsor: false, name: "title", rate: "0", notify: true, clip: true, any: true, folders: false }, fmts: ["mp3"], services: [], off: [], pv: null };
+  opts: { fmt: "mp3", norm: false, chapters: false, sponsor: false, name: "title", rate: "0", notify: true, clip: true, any: true, folders: false, login: false }, fmts: ["mp3"], services: [], off: [], pv: null };
 let api = null;
 const t = (k, ...a) => { const v = (L[S.lang] || L.ru)[k]; return typeof v === "function" ? v(...a) : (v ?? k); };
 
@@ -488,6 +496,7 @@ function renderAdv() {
   seg($("#nameSeg"), [["title", t("nTitle")], ["artist", t("nArtist")], ["date", t("nDate")]], S.opts.name, v => setOpt("name", v));
   seg($("#rateSeg"), [["0", t("unlimited")], ["1", t("mbs", 1)], ["5", t("mbs", 5)], ["10", t("mbs", 10)]], S.opts.rate, v => setOpt("rate", v));
   document.querySelectorAll("[data-opt]").forEach(r => r.querySelector(".switch").classList.toggle("on", !!S.opts[r.dataset.opt]));
+  $("#loginRow").hidden = !S.opts.login;
   renderServices();
   $("#quality").parentElement.style.display = (S.mode === "audio" && S.opts.fmt === "flac") ? "none" : "";
 }
@@ -527,7 +536,14 @@ function preview(force) {
   }, 500);
 }
 function errText(e, name) { const v = t(e, name); return v === e ? t("unknown") : v; }
-function fixButton(e, id) {
+async function login(u) {
+  const r = await api.login(u);
+  if (!r || !r.ok) { $("#hint").textContent = t("badUrl"); return; }
+  S.opts.login = true; renderAdv(); toast("ok", t("signIn"), t("loginGo"));
+}
+window.loginDone = () => { if (pvUrl) preview(true); };
+function fixButton(e, id, url) {
+  if (e === "login" && url && S.platform !== "web") return () => login(url);
   if (e === "service_off" && id) return () => setService(id, true);
   if (e === "unknown_site" && S.platform !== "web") return () => { setOpt("any", true); preview(true); };
   return null;
@@ -537,8 +553,8 @@ function renderPreview() {
   box.hidden = false; box.className = "glass pv" + (r.error ? " err" : "");
   const badge = r.service ? `<span class="badge">${esc(r.service)}</span>` : "";
   if (r.error) {
-    const fix = fixButton(r.error, r.id);
-    box.innerHTML = `<div class="rt">${badge}<b>${esc(errText(r.error, r.service))}</b></div>` + (fix ? `<button class="btn btn-brand btn-sm" id="pvFix">${esc(t("enable"))}</button>` :r.detail ? `<button class="btn btn-glass btn-sm" id="pvMore">${esc(t("copyErr"))}</button>` : "");
+    const fix = fixButton(r.error, r.id, r.url);
+    box.innerHTML = `<div class="rt">${badge}<b>${esc(errText(r.error, r.service))}</b></div>` + (fix ? `<button class="btn btn-brand btn-sm" id="pvFix">${esc(t(r.error === "login" ? "signIn" : "enable"))}</button>` :r.detail ? `<button class="btn btn-glass btn-sm" id="pvMore">${esc(t("copyErr"))}</button>` : "");
     if (fix) $("#pvFix").onclick = fix; else if (r.detail) $("#pvMore").onclick = () => copyText(`${r.url}\n${r.detail}`);
     return;
   }
@@ -669,10 +685,10 @@ function showResult(e) {
     toast("ok", t("done"), e.title || "");
   } else if (e.state === "error") {
     box.innerHTML = `<div class="glass job err"><span class="orb" style="--c: var(--red); width:56px;height:56px">${ICON_ERR}</span><div class="job-info"><div class="job-name">${esc(t("fail"))}</div><div class="job-stage" style="user-select:text;white-space:normal">${esc(errText(e.error, e.service))}</div></div></div>`;
-    const card = box.firstElementChild, fix = fixButton(e.error, e.id);
+    const card = box.firstElementChild, fix = fixButton(e.error, e.id, e.url);
     if (fix || e.detail) {
-      const b = document.createElement("button"); b.className = "btn btn-glass btn-sm"; b.textContent = t(fix ? "enable" : "copyErr");
-      b.onclick = fix ? () => { box.innerHTML = ""; fix(); } : () => copyText(`${e.url || ""}\n${e.detail}`); card.appendChild(b);
+      const b = document.createElement("button"); b.className = "btn btn-glass btn-sm"; b.textContent = t(!fix ? "copyErr" : e.error === "login" ? "signIn" : "enable");
+      b.onclick = fix ? () => { box.innerHTML = ""; if (e.error === "login") { $("#url").value = e.url; preview(); goLabel(); } fix(); } : () => copyText(`${e.url || ""}\n${e.detail}`); card.appendChild(b);
     }
     toast("err", e.service || t("fail"), errText(e.error, e.service));
   } else if (e.state === "cancelled") {
@@ -786,6 +802,8 @@ async function init() {
   $("#btnClear").onclick = async () => { await api.clear_history(); renderHistory([]); };
   $("#btnClearQ").onclick = () => api.clear_queue();
   $("#btnGo").onclick = go;
+  $("#btnLogin").onclick = () => login(splitUrls($("#url").value)[0] || "");
+  $("#btnLogout").onclick = async () => { await api.logout(); S.opts.login = false; renderAdv(); toast("ok", t("loggedOut"), ""); };
   document.querySelectorAll("[data-opt]").forEach(r => r.onclick = () => setOpt(r.dataset.opt, !S.opts[r.dataset.opt]));
   $("#url").addEventListener("input", () => { goLabel(); preview(); });
   $("#clipNo").onclick = () => $("#clipBar").hidden = true;

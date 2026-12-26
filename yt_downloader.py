@@ -1,4 +1,4 @@
-"""YouTube Downloader for Windows and macOS: audio (MP3) or video (MP4).
+"""Video Downloader (ex "YouTube Downloader") for Windows and macOS: audio (MP3) or video (MP4).
 
 One app, one switch - just yt-dlp + ffmpeg, no stem separation. The window is
 an Edge WebView2 page (ui/index.html) in the same visual language as AI Music
@@ -16,7 +16,25 @@ import threading
 import time
 from pathlib import Path
 
-APP_HOME = Path.home() / "YouTube Downloader"
+
+def _app_home() -> Path:
+    """Settings folder. Up to 3.3 the app was called YouTube Downloader: take that folder over, once."""
+    if os.environ.get("YTDL_HOME"):  # tests
+        return Path(os.environ["YTDL_HOME"])
+    new, old = Path.home() / "Video Downloader", Path.home() / "YouTube Downloader"
+    if new.exists() or not (old / "config.json").is_file():
+        return new
+    ours = {"config.json", "app.log", "engine", ".webview"}
+    if not getattr(sys, "frozen", False) or "--selftest" in sys.argv or any(p.name not in ours for p in old.iterdir()):
+        return old
+    try:
+        old.rename(new)
+        return new
+    except OSError:  # the old version is still running
+        return old
+
+
+APP_HOME = _app_home()
 
 # A --windowed exe has no stdout/stderr, and yt-dlp writes to them.
 if sys.stdout is None or sys.stderr is None:
@@ -46,7 +64,7 @@ def _load_engine():
 
     class _ZipFirst(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path=None, target=None):
-            if name != "yt_dlp" and not name.startswith("yt_dlp."):
+            if name.split(".")[0] not in ("yt_dlp", "yt_dlp_ejs"):  # the JS solver must match its yt-dlp
                 return None
             sub = "/".join(name.split(".")[:-1])
             try:
@@ -79,14 +97,14 @@ from yt_dlp.postprocessor.metadataparser import MetadataParserPP  # noqa: E402
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 IS_WIN = platform.system() == "Windows"
 IS_MAC = platform.system() == "Darwin"
-TITLE = "YouTube Downloader"
-VERSION = "3.3.0"
+TITLE = "Video Downloader"
+VERSION = "3.4.0"
 REPO = "downloada2/youtube-downloader"
 AUDIO_Q = ["320 kbps", "192 kbps", "128 kbps"]
 VIDEO_Q = ["best", "1080p", "720p", "480p", "360p"]
 AUDIO_FMT = ["mp3", "m4a", "opus", "flac"]
 OPT_DEFAULTS = {"fmt": "mp3", "norm": False, "chapters": False, "sponsor": False, "name": "title", "rate": "0",
-                "notify": True, "clip": True, "any": True, "folders": False}
+                "notify": True, "clip": True, "any": True, "folders": False, "login": False}
 NAME_TPL = {"title": "%(title).150s", "artist": "%(uploader).60s - %(title).120s", "date": "%(upload_date>%Y-%m-%d)s %(title).140s"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Catalogue of services (ui/services.json) - the single source for the app, extension, web and Android.
@@ -149,6 +167,9 @@ _ERRORS = [
 ]
 
 
+LOGIN_CODES = ("login", "rate", "blocked")  # worth another try as a signed-in user
+
+
 def explain(msg: str) -> str:
     return next((code for code, rx in _ERRORS if re.search(rx, msg or "", re.I)), "unknown")
 
@@ -204,6 +225,19 @@ def ffmpeg_location() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def deno_path() -> str:
+    """Bundled Deno: yt-dlp runs YouTube's player code in it. '' = not in this build (yt-dlp then looks in PATH)."""
+    exe = "deno.exe" if IS_WIN else "deno"
+    p = ROOT / "deno" / exe
+    if p.is_file():
+        return str(p)
+    try:  # running from source: pip install deno
+        import deno
+        return str(deno.find_deno_bin())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def default_dir(video: bool) -> Path:
     p = Path.home() / (("Videos" if IS_WIN else "Movies") if video else "Music")
     return p if p.exists() else Path.home() / "Downloads"
@@ -231,11 +265,10 @@ def subs_opts(outdir: Path) -> dict:
     }
 
 
-def fetch_subs(url, outdir: Path) -> int:
+def fetch_subs(url, outdir: Path, cookies=()) -> int:
     before = set(outdir.glob("*.srt"))
     try:
-        with yt_dlp.YoutubeDL(subs_opts(outdir)) as y:
-            y.extract_info(url, download=True)
+        _extract(url, subs_opts(outdir), True, cookies)
     except Exception:  # noqa: BLE001
         pass
     return len(set(outdir.glob("*.srt")) - before)
@@ -308,28 +341,34 @@ def build_opts(video: bool, quality: str, outdir: Path, playlist: bool, hook, ex
     return o
 
 
-def run_ydl(url, opts, download=True):
+def _extract(url, opts, download=True, cookies=()):
+    exe = "js_runtimes" not in opts and deno_path()
+    if exe:
+        opts = {**opts, "js_runtimes": {"deno": {"path": exe}}}
+    with yt_dlp.YoutubeDL(opts) as y:
+        for c in cookies:
+            y.cookiejar.set_cookie(c)
+        return y.extract_info(url, download=download)
+
+
+def _run_once(url, opts, download, cookies=()):
     """extract_info; sites that turn away non-browsers get a second try that looks like Chrome (curl_cffi)."""
-    if (service_of(url) or {}).get("id") == "bilibili":
-        opts = {**opts, "http_chunk_size": 5 << 20}  # its CDN answers 403 to a request for the whole file
     try:
-        with yt_dlp.YoutubeDL(opts) as y:
-            return y.extract_info(url, download=download)
+        return _extract(url, opts, download, cookies)
     except yt_dlp.utils.DownloadCancelled:
         raise
     except Exception as ex0:  # noqa: BLE001
         first = ex0
         if explain(str(first)) not in ("blocked", "network"):
             raise
+        try:
+            import curl_cffi  # noqa: F401
+            from yt_dlp.networking.impersonate import ImpersonateTarget
+        except ImportError:  # not in this build
+            raise first from None
         for target in ("chrome", "safari"):
             try:
-                from yt_dlp.networking.impersonate import ImpersonateTarget
-                y = yt_dlp.YoutubeDL({**opts, "impersonate": ImpersonateTarget.from_str(target)})
-            except Exception:  # noqa: BLE001 - no curl_cffi in this build
-                break
-            try:
-                with y:
-                    return y.extract_info(url, download=download)
+                return _extract(url, {**opts, "impersonate": ImpersonateTarget.from_str(target)}, download, cookies)
             except yt_dlp.utils.DownloadCancelled:
                 raise
             except Exception as ex:  # noqa: BLE001
@@ -337,6 +376,22 @@ def run_ydl(url, opts, download=True):
                 if explain(str(ex)) not in ("blocked", "network"):
                     break
         raise first
+
+
+def run_ydl(url, opts, download=True, login=None):
+    """Anonymous first. Only when the site refuses, and the user has signed in to sites in this app
+    (login() -> cookies), try once more with those cookies."""
+    if (service_of(url) or {}).get("id") == "bilibili":
+        opts = {**opts, "http_chunk_size": 5 << 20}  # its CDN answers 403 to a request for the whole file
+    try:
+        return _run_once(url, opts, download)
+    except yt_dlp.utils.DownloadCancelled:
+        raise
+    except Exception as ex:  # noqa: BLE001
+        cookies = login() if login and explain(str(ex)) in LOGIN_CODES else ()
+        if not cookies:
+            raise
+    return _run_once(url, opts, download, cookies)
 
 
 def _cut_local(path, a, b, video):
@@ -418,6 +473,7 @@ def _entries(info):
 class Api:
     def __init__(self):
         self._window = None
+        self._login_win = None
         self._lock = threading.Lock()
         self._cfg_path = APP_HOME / "config.json"
         self._cfg = {}
@@ -485,6 +541,71 @@ class Api:
         self._save()
         return self._off()
 
+    # ---- signing in to sites (off by default): the site's own page in a window of this app
+    def _login_cookies(self):
+        """Cookies the sites left in this app's own window profile. Nothing is read from Chrome & co., nothing is written to disk here."""
+        if not self._cfg.get("opt_login") or not self._window:
+            return []
+        import http.cookiejar
+        try:
+            if IS_WIN:
+                b = self._window.native.browser
+                url, b.url = b.url, ""  # "" = every site of the profile, not just the page this window shows
+                try:
+                    raw = self._window.get_cookies()
+                finally:
+                    b.url = url
+            else:
+                raw = self._window.get_cookies()
+        except Exception:  # noqa: BLE001
+            return []
+        out = []
+        for sc in raw or []:
+            for name, m in sc.items():
+                d = m["domain"] or ""
+                if not d or not name:
+                    continue
+                out.append(http.cookiejar.Cookie(0, name, m.value, None, False, d, True, d.startswith("."), m["path"] or "/", True,
+                                                 bool(m["secure"]), None, True, None, None, {}))
+        return out
+
+    def login(self, url):
+        """Open the site in a separate window (no access to this app's functions) so that the user can sign in there."""
+        url = str(url or "").strip()
+        if not _host(url) or _match(_host(url), DRM):
+            return {"ok": False, "error": "bad_url"}
+        self.set_opt("login", True)
+        if self._login_win:
+            self._login_win.load_url(url)
+            return {"ok": True}
+        import webview
+        w = webview.create_window(f"{_host(url)} - {TITLE}", url=url, width=1000, height=680, min_size=(480, 480),
+                                  **({"x": 80, "y": 40} if IS_WIN else {}))
+        self._login_win = w
+
+        def loaded():
+            try:  # always show whose page this is
+                w.set_title(f"{_host(w.get_current_url() or '')} - {TITLE}")
+            except Exception:  # noqa: BLE001
+                pass
+
+        def closed():
+            self._login_win = None
+            if not self._exit_ok:
+                threading.Thread(target=lambda: self._window.evaluate_js("window.loginDone && window.loginDone()"), daemon=True).start()
+
+        w.events.loaded += loaded
+        w.events.closed += closed
+        return {"ok": True}
+
+    def logout(self):
+        """Forget every site the user signed in to."""
+        if self._login_win:
+            self._login_win.destroy()
+        self._window.clear_cookies()
+        self.set_opt("login", False)
+        return {"ok": True}
+
     def probe(self, url):
         """What is behind the link: title, author, duration, cover, heights - without downloading."""
         url = str(url or "").strip()
@@ -493,15 +614,23 @@ class Api:
         why = self._block(url)
         if why:
             return {**base, "error": why, "id": svc.get("id", "")}
+        # The card must be quick: YouTube answers without Deno (5 s less). Low heights or an error = ask again with it.
+        fast = {"js_runtimes": {}} if svc.get("id") == "youtube" else {}
         for last in (False, True):
             try:
-                info = run_ydl(url, {"quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
+                info = run_ydl(url, {**fast, "quiet": True, "no_warnings": True, "noprogress": True, "skip_download": True,
                                      "extract_flat": "in_playlist", "noplaylist": True, "playlistend": 200,
-                                     "socket_timeout": 15, "extractor_retries": 1}, False)
+                                     "socket_timeout": 15, "extractor_retries": 1}, False, self._login_cookies)
+                if fast and not last and (info or {}).get("formats") and max(f.get("height") or 0 for f in info["formats"]) <= 360:
+                    fast = {}
+                    continue
                 break
             except Exception as ex:  # noqa: BLE001
                 msg = ANSI.sub("", str(ex)).replace("ERROR: ", "").strip()
                 code = explain(msg)
+                if fast and not last:
+                    fast = {}
+                    continue
                 if last or code not in ("unknown", "network"):
                     return {**base, "error": code, "detail": msg[:400] or repr(ex)[:400]}
         info = info or {}
@@ -605,8 +734,7 @@ class Api:
             self._upd_state = {"state": "done"}
             if IS_WIN:
                 time.sleep(1.5)
-                self._exit_ok = True
-                self._window.destroy()
+                self.exit_app()
         except Exception as ex:  # noqa: BLE001
             self._upd_state = {"state": "error", "error": str(ex)[:200]}
 
@@ -661,6 +789,8 @@ class Api:
 
     def exit_app(self):
         self._exit_ok = True
+        if self._login_win:
+            self._login_win.destroy()
         self._window.destroy()
 
     # ---- download queue
@@ -726,7 +856,7 @@ class Api:
                 self._events.append(ev)
                 last = not self._queue
             if ev.get("state") == "done" and last and self._notify_ok():
-                notify("YouTube Downloader", ev.get("title") or "Готово")
+                notify(TITLE, ev.get("title") or "Готово")
 
     def _notify_ok(self):
         return bool(self._cfg.get("opt_notify", True))
@@ -750,7 +880,7 @@ class Api:
             ex = dict(extra or {})
             cut = parse_time(ex.get("start")), parse_time(ex.get("end"))
             try:
-                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, ex))
+                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, ex), login=self._login_cookies)
                 cut = (None, None)
             except yt_dlp.utils.DownloadCancelled:
                 raise
@@ -758,7 +888,8 @@ class Api:
                 if cut == (None, None) or "ffmpeg exited" not in str(err):
                     raise
                 # ffmpeg could not cut this site's stream: take the whole file and cut it here
-                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, {**ex, "start": "", "end": "", "chapters": False}))
+                info = run_ydl(url, build_opts(video, quality, outdir, playlist, hook, {**ex, "start": "", "end": "", "chapters": False}),
+                               login=self._login_cookies)
             got = [(t, p) for t, p in _entries(info) if p]
             if cut != (None, None):
                 self._set(stage="convert")
@@ -774,7 +905,7 @@ class Api:
             subs = None
             if (extra or {}).get("subs") and not playlist:
                 self._set(stage="subs")
-                subs = fetch_subs(url, outdir)
+                subs = fetch_subs(url, outdir, self._login_cookies())
             for t, p in got:
                 self._history.insert(0, {"title": t or Path(p).stem, "path": p, "mode": mode, "svc": svc,
                                          "size": Path(p).stat().st_size if Path(p).exists() else 0, "ts": int(time.time())})
@@ -917,6 +1048,13 @@ def _selftest_ffmpeg():
     return r.returncode
 
 
+def _selftest_deno():
+    r = subprocess.run([deno_path(), "eval", "console.log('deno', Deno.version.deno, [1,2,3].map(x => x * 2).join())"],
+                       capture_output=True, text=True)
+    print(r.stdout or r.stderr)
+    return 0 if "2,4,6" in r.stdout else 1
+
+
 def _selftest():
     """--selftest <url> [--video] [--subs] [--trim 0:05-0:15] -> files in %TEMP%/ytdl_selftest + selftest.ok"""
     url = sys.argv[sys.argv.index("--selftest") + 1]
@@ -938,15 +1076,31 @@ def _selftest():
                                      encoding="utf-8")
 
 
+def _drop_page_cache(api):
+    """After an update WebView2 kept showing the previous version's page from its HTTP cache. Cookies are not touched."""
+    if not IS_WIN or api._cfg.get("ver") == VERSION:
+        return
+    prof = APP_HOME / ".webview" / "EBWebView" / "Default"
+    for d in ("Cache", "Code Cache"):
+        shutil.rmtree(prof / d, ignore_errors=True)
+    if not (prof / "Cache").exists():  # still locked by the old version: try again next time
+        api._cfg["ver"] = VERSION
+        api._save()
+
+
 def main():
     if "--selftest-ffmpeg" in sys.argv:
         sys.exit(_selftest_ffmpeg())
+    if "--selftest-deno" in sys.argv:
+        sys.exit(_selftest_deno())
     if "--selftest" in sys.argv:
         _selftest()
         sys.exit(0)
     import webview
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False  # "sign in with…" pop-ups must stay in the login window
 
     api = Api()
+    _drop_page_cache(api)
     night = api._cfg.get("theme") != "classic"
     window = webview.create_window(
         TITLE, js_api=api,

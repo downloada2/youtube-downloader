@@ -1,4 +1,4 @@
-# YouTube Downloader
+# Video Downloader
 
 Простая программа для скачивания аудио и видео с YouTube, VK, Rutube, TikTok, SoundCloud, Одноклассников и других сайтов. Windows, macOS, Android и расширение для Chrome.
 A simple desktop/mobile downloader for YouTube, VK, TikTok, SoundCloud and other sites, plus a Chrome extension.
@@ -7,6 +7,8 @@ A simple desktop/mobile downloader for YouTube, VK, TikTok, SoundCloud and other
 - Очередь загрузок, фрагмент по времени, субтитры .srt, интерфейс RU/EN.
 - **Больше 60 сервисов в каталоге**, российские и зарубежные ([что проверено и работает](docs/services-status.md)): каждый можно выключить; «Любые другие сайты» открывает всё, что знает yt-dlp (больше 1700).
 - Карточка ссылки до скачивания: обложка, название, длительность, реально доступные качества. Понятные сообщения вместо технических ошибок.
+- **Вход на сайты** (по желанию, выключен): если видео видно только вам, сайт откроется в отдельном окне программы, вы войдёте сами. Пароль программа не получает, cookies вашего браузера не читает; «Выйти со всех сайтов» всё забывает.
+- **Deno внутри** (Windows, Mac): движок для плеера YouTube, чтобы видео продолжали скачиваться в полном качестве.
 - Поиск по названию прямо в программе, предложение скачать скопированную ссылку.
 - Форматы MP3, M4A, OPUS, FLAC; выравнивание громкости; альбом по главам — каждый трек отдельным файлом; вырезание рекламных вставок (SponsorBlock).
 - Обновление программы в один клик, уведомление о готовности, имя файла по шаблону, ограничение скорости.
@@ -21,11 +23,11 @@ A simple desktop/mobile downloader for YouTube, VK, TikTok, SoundCloud and other
 
 | Платформа | Файл |
 |---|---|
-| Windows 10/11 | `YouTube-Downloader-Setup-Windows.exe` |
-| macOS (Apple Silicon) | `YouTube-Downloader-AppleSilicon.dmg` |
-| macOS (Intel) | `YouTube-Downloader-Intel.dmg` |
-| Android 10+ | `YouTube-Downloader-Android.apk` (arm64), `-armv7.apk` (старые 32-бит), `-x86_64.apk` |
-| Chrome | `YouTube-Downloader-Chrome-Extension-Setup.exe` (Windows) или `YouTube-Downloader-Chrome-extension.zip` |
+| Windows 10/11 | `Video-Downloader-Setup-Windows.exe` |
+| macOS (Apple Silicon) | `Video-Downloader-AppleSilicon.dmg` |
+| macOS (Intel) | `Video-Downloader-Intel.dmg` |
+| Android 10+ | `Video-Downloader-Android.apk` (arm64), `-armv7.apk` (старые 32-бит), `-x86_64.apk` |
+| Chrome | `Video-Downloader-Chrome-Extension-Setup.exe` (Windows) или `Video-Downloader-Chrome-extension.zip` |
 
 ### Предупреждения при установке
 Приложения не подписаны сертификатом разработчика, поэтому системы предупреждают:
@@ -49,7 +51,7 @@ python web/server.py --port 8080        # http://127.0.0.1:8080
 Учтите: YouTube часто блокирует IP дата-центров, на домашнем интернете работает стабильнее.
 
 ## Сборка из исходников
-- Windows: `pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs`, затем `pyinstaller "windows/YouTube Downloader.spec"` и Inno Setup (`windows/ytdl.iss`).
+- Windows: `pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs deno`, затем `pyinstaller "windows/Video Downloader.spec"` и Inno Setup (`windows/ytdl.iss`).
 - macOS: `./build_macos.sh`. Обе сборки (Windows и macOS) идут в GitHub Actions при каждом push.
 
 ## Каталог сервисов

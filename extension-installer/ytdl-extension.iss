@@ -1,18 +1,18 @@
-﻿#define MyAppName "YouTube Downloader для Chrome"
-#define MyAppVersion "1.2.0"
+﻿#define MyAppName "Video Downloader для Chrome"
+#define MyAppVersion "1.2.1"
 
 [Setup]
 AppId={{7B2E5C10-3D6A-4E88-9F41-0A1C2B3D4E5F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher=YouTube Downloader
-DefaultDirName={localappdata}\YouTube Downloader Extension
+AppPublisher=Video Downloader
+DefaultDirName={localappdata}\Video Downloader Extension
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir=..\installer_output
-OutputBaseFilename=YouTube-Downloader-Chrome-Extension-Setup
+OutputBaseFilename=Video-Downloader-Chrome-Extension-Setup
 SetupIconFile=..\windows\app_icon.ico
 UninstallDisplayIcon={app}\icons\48.png
 WizardStyle=modern

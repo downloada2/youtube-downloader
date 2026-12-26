@@ -26,20 +26,22 @@ jobs:
           chmod +x build_macos.sh
           ./build_macos.sh
       - name: Rename dmg
-        run: mv "dist/YouTube Downloader.dmg" "dist/YouTube-Downloader-${{ matrix.arch }}.dmg"
+        run: mv "dist/Video Downloader.dmg" "dist/Video-Downloader-${{ matrix.arch }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: YouTube-Downloader-${{ matrix.arch }}
-          path: dist/YouTube-Downloader-${{ matrix.arch }}.dmg
+          name: Video-Downloader-${{ matrix.arch }}
+          path: dist/Video-Downloader-${{ matrix.arch }}.dmg
 
       # ---- smoke tests on the built .app (the dmg above is already saved) ----
       - name: Bundled ffmpeg runs
-        run: '"dist/YouTube Downloader.app/Contents/MacOS/YouTube Downloader" --selftest-ffmpeg'
+        run: '"dist/Video Downloader.app/Contents/MacOS/Video Downloader" --selftest-ffmpeg'
+      - name: Bundled deno runs
+        run: '"dist/Video Downloader.app/Contents/MacOS/Video Downloader" --selftest-deno'
       - name: Window opens, page + fonts + JS bridge load
         continue-on-error: true
         run: |
           rm -f /tmp/smoke.txt
-          YTDL_SMOKE=/tmp/smoke.txt "dist/YouTube Downloader.app/Contents/MacOS/YouTube Downloader" &
+          YTDL_SMOKE=/tmp/smoke.txt "dist/Video Downloader.app/Contents/MacOS/Video Downloader" &
           APP=$!
           sleep 7
           screencapture -x /tmp/shot.png || true

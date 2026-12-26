@@ -78,7 +78,7 @@ function ytdlIsVideoPage(url) {
   return new RegExp(s.page).test(u.pathname) || (!!u.search && new RegExp(s.page).test(u.search));
 }
 const YTDL_ERR = {
-  offline: "Запустите программу YouTube Downloader", drm: "Сервис защищён от копирования",
+  offline: "Запустите программу Video Downloader", drm: "Сервис защищён от копирования",
   service_off: "Этот сервис выключен в программе", unknown_site: "Сайта нет в списке: включите в программе «Любые другие сайты»",
   window: "Откройте окно программы", bad_url: "Это не ссылка на видео",
 };

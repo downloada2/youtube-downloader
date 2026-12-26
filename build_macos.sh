@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "YouTube Downloader.app" and "YouTube Downloader.dmg" on macOS.
+# Builds "Video Downloader.app" and "Video Downloader.dmg" on macOS.
 # Run this ON the Mac - PyInstaller cannot cross-compile from Windows.
 # (GitHub Actions does exactly this for Apple Silicon and Intel.)
 #
@@ -10,18 +10,19 @@
 # native for the Mac that built it: Apple Silicon -> arm64, Intel -> x86_64.
 set -euo pipefail
 cd "$(dirname "$0")"
-NAME="YouTube Downloader"
+NAME="Video Downloader"
 
 echo "== Creating virtual environment (.venv) =="
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs
+pip install yt-dlp imageio-ffmpeg pyinstaller pywebview mutagen certifi curl_cffi yt-dlp-ejs deno
+DENO="$(python -c 'import deno; print(deno.find_deno_bin())')"
 
 echo "== Building $NAME.app =="
 pyinstaller --noconfirm --clean --windowed --name "$NAME" \
     --icon "$PWD/app_icon.icns" --osx-bundle-identifier com.ytdl.downloader \
-    --add-data "$PWD/ui:ui" \
+    --add-data "$PWD/ui:ui" --add-binary "$DENO:deno" \
     --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-all webview --collect-all certifi --collect-all curl_cffi --collect-all mutagen --collect-all yt_dlp_ejs \
     --exclude-module tkinter \
     --distpath dist --workpath build --specpath build \

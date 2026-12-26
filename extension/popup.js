@@ -3,7 +3,7 @@ const state = $("#state"), st = $("#st");
 
 chrome.runtime.sendMessage({ type: "ping" }, (r) => {
   if (r && r.ok) { state.textContent = "Программа запущена ✓"; state.className = "ok"; }
-  else { state.textContent = "Программа не запущена — откройте YouTube Downloader"; state.className = "bad"; }
+  else { state.textContent = "Программа не запущена — откройте Video Downloader"; state.className = "bad"; }
 });
 
 document.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
