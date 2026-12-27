@@ -37,6 +37,21 @@ jobs:
         run: '"dist/Video Downloader.app/Contents/MacOS/Video Downloader" --selftest-ffmpeg'
       - name: Bundled deno runs
         run: '"dist/Video Downloader.app/Contents/MacOS/Video Downloader" --selftest-deno'
+      - name: Real downloads (sites may refuse CI addresses, so this never fails the build)
+        continue-on-error: true
+        run: |
+          APP="dist/Video Downloader.app/Contents/MacOS/Video Downloader"; bad=0
+          export TEMP=/tmp
+          try() {
+            name=$1; shift; rm -rf /tmp/ytdl_selftest
+            if "$APP" --selftest "$@" > /tmp/dl.log 2>&1; then echo "PASS $name: $(cat /tmp/ytdl_selftest/selftest.ok)"; ls -l /tmp/ytdl_selftest
+            else echo "FAIL $name"; tail -3 /tmp/ytdl_selftest/selftest.err; bad=1; fi
+          }
+          try vk-audio "https://vk.com/video-77521_162222515"
+          try vk-video "https://vk.com/video-77521_162222515" --video
+          try rutube-trim "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/" --video --trim 0:05-0:15
+          try youtube-audio "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+          exit $bad
       - name: Window opens, page + fonts + JS bridge load
         continue-on-error: true
         run: |
