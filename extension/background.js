@@ -12,7 +12,8 @@ async function call(path, body) {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
-  if (msg.type === "ping") call("/ping").then(send);
+  // Программа до 3.4.1 отвечает на ping отказом (Chrome не шлёт Origin), но раз ответила, значит запущена.
+  if (msg.type === "ping") call("/ping").then((r) => send(r.error === "offline" ? r : { ...r, ok: true }));
   else if (msg.type === "download") call("/download", { url: msg.url, mode: msg.mode }).then(send);
   else return false;
   return true;

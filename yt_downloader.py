@@ -98,7 +98,7 @@ ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 IS_WIN = platform.system() == "Windows"
 IS_MAC = platform.system() == "Darwin"
 TITLE = "Video Downloader"
-VERSION = "3.4.0"
+VERSION = "3.4.1"
 REPO = "downloada2/youtube-downloader"
 AUDIO_Q = ["320 kbps", "192 kbps", "128 kbps"]
 VIDEO_Q = ["best", "1080p", "720p", "480p", "360p"]
@@ -223,6 +223,15 @@ def ffmpeg_location() -> str:
         return str(ROOT / "ffmpeg")
     import imageio_ffmpeg
     return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+try:
+    # Trimming asks FFmpegFD.available(), which ignores the ffmpeg_location option and looks in PATH only. The yt-dlp
+    # command line sets this context variable; a default (not .set) also reaches the download threads.
+    import contextvars
+    _FPP._ffmpeg_location = contextvars.ContextVar("ffmpeg_location", default=ffmpeg_location())
+except Exception:  # noqa: BLE001
+    pass
 
 
 def deno_path() -> str:
@@ -1007,8 +1016,13 @@ def start_bridge(api):
         def do_OPTIONS(self):
             self._send(204 if self._origin_ok() else 403, {})
 
+        def _from_extension(self):
+            # Chrome sends no Origin on an extension's GET. "Sec-Fetch-Site: none" cannot be set by a web page.
+            return self._origin_ok() or (not self.headers.get("Origin") and self.headers.get("Sec-Fetch-Site") == "none"
+                                         and self.headers.get("Sec-Fetch-Mode") == "cors")
+
         def do_GET(self):
-            if not self._origin_ok():
+            if not self._from_extension():
                 return self._send(403, {"ok": False})
             self._send(200, {"ok": True, "app": "ytdl", "version": VERSION, "busy": self._busy(),
                              "off": api._off(), "any": bool(api._cfg.get("opt_any", True))})

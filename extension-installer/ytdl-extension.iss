@@ -1,5 +1,5 @@
 ﻿#define MyAppName "Video Downloader для Chrome"
-#define MyAppVersion "1.2.1"
+#define MyAppVersion "1.2.2"
 
 [Setup]
 AppId={{7B2E5C10-3D6A-4E88-9F41-0A1C2B3D4E5F}

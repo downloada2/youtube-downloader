@@ -1,5 +1,5 @@
 ﻿#define MyAppName "Video Downloader"
-#define MyAppVersion "3.4.0"
+#define MyAppVersion "3.4.1"
 #define MyAppExeName "Video Downloader.exe"
 
 [Setup]
