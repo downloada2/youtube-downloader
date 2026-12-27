@@ -1042,11 +1042,19 @@ def start_bridge(api):
             if why:
                 return self._send(200, {"ok": False, "error": why})
             mode = "video" if data.get("mode") == "video" else "audio"
-            try:
-                api._window.evaluate_js(f"window.extDownload({json.dumps(url)}, {json.dumps(mode)})")
-            except Exception:  # noqa: BLE001
-                return self._send(200, {"ok": False, "error": "window"})
-            self._send(200, {"ok": True})
+            failed = []
+
+            def tell():
+                try:
+                    api._window.evaluate_js(f"window.extDownload({json.dumps(url)}, {json.dumps(mode)})")
+                except Exception as ex:  # noqa: BLE001
+                    failed.append(ex)
+
+            # On a busy PC the window can take long to answer; the link is already queued, so don't keep the button waiting
+            th = threading.Thread(target=tell, daemon=True)
+            th.start()
+            th.join(4)
+            self._send(200, {"ok": False, "error": "window"} if failed else {"ok": True})
 
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", BRIDGE_PORT), H)
